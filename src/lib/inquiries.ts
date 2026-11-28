@@ -113,8 +113,6 @@ export function validate(values: FormValues, { requireCategory = true }: { requi
   const digits = phone.replace(/\D/g, '')
   if (!phone) errors.phone = 'Please enter your WhatsApp number.'
   else if (!/^\+?[\d\s().-]+$/.test(phone) || digits.length < 7 || digits.length > 15) errors.phone = 'Enter a valid WhatsApp number with 7–15 digits.'
-  if (!values.address.trim()) errors.address = 'Enter the address for your certificate and experience letter.'
-  if (!values.university.trim()) errors.university = 'Please enter your university or college name.'
   if (requireCategory && values.institutionCategory !== 'public' && values.institutionCategory !== 'private') errors.institutionCategory = 'Please select your university or college category.'
   if (!degreePrograms.includes(values.degree)) errors.degree = 'Please select your degree program.'
   if (level.kind === 'year' && !level.options.includes(values.semester)) {
