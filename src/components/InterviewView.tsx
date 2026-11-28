@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import type { Inquiry } from '../lib/inquiries'
 
-const UPSTREAM = ''
+const WEBHOOK_URL = (import.meta.env.VITE_GOOGLE_SHEETS_WEBHOOK_URL ?? '').trim()
 
 const TIME_SLOTS = [
   '12:00 PM', '12:20 PM', '12:40 PM',
@@ -59,7 +59,7 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   useEffect(() => {
     if (!selectedDate) return
     let active = true
-    fetch(`${UPSTREAM}/api/availability?date=${encodeURIComponent(selectedDate)}`)
+    fetch(`/api/availability?date=${encodeURIComponent(selectedDate)}`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (!active || !data) return
@@ -77,20 +77,23 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
     setSubmitting(true)
     setError('')
     try {
-      const response = await fetch(`${UPSTREAM}/api/book`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          name: inquiry.name,
-          email: inquiry.email,
-          phone: inquiry.phone,
-          date: selectedDate,
-          time: selectedTime,
-        }),
-      })
-      if (!response.ok) {
-        const body = await response.json().catch(() => null)
-        throw new Error(body?.error || body?.message || 'Could not confirm your interview slot. Please try again.')
+      const payload = {
+        action: 'book_interview',
+        reference: inquiry.reference,
+        name: inquiry.name,
+        email: inquiry.email,
+        phone: inquiry.phone,
+        date: selectedDate,
+        time: selectedTime,
+        fullLabel: activeDay?.fullLabel ?? selectedDate,
+      }
+      if (WEBHOOK_URL) {
+        await fetch(WEBHOOK_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload),
+        })
       }
       setModalOpen(false)
       setConfirmed(true)
