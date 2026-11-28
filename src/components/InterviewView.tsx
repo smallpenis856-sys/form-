@@ -1,27 +1,188 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { CheckCircle2 } from 'lucide-react'
 import type { Inquiry } from '../lib/inquiries'
+
+const UPSTREAM = 'https://interview-booking-fns.vercel.app'
+
+const TIME_SLOTS = [
+  '12:00 PM', '12:20 PM', '12:40 PM',
+  '1:00 PM', '1:20 PM', '1:40 PM',
+  '2:00 PM', '2:20 PM', '2:40 PM',
+  '3:00 PM', '3:20 PM', '3:40 PM',
+  '4:00 PM', '4:20 PM', '4:40 PM',
+]
+
+type DayOption = {
+  iso: string
+  dayName: string
+  dayNum: string
+  monthName: string
+  fullLabel: string
+}
+
+function getUpcomingWeekdays(count = 5): DayOption[] {
+  const days: DayOption[] = []
+  const cursor = new Date()
+  cursor.setDate(cursor.getDate() + 1)
+  while (days.length < count) {
+    const dow = cursor.getDay()
+    if (dow !== 0 && dow !== 6) {
+      days.push({
+        iso: cursor.toISOString().slice(0, 10),
+        dayName: cursor.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(),
+        dayNum: String(cursor.getDate()),
+        monthName: cursor.toLocaleDateString('en-US', { month: 'short' }),
+        fullLabel: cursor.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+      })
+    }
+    cursor.setDate(cursor.getDate() + 1)
+  }
+  return days
+}
 
 export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
+  const days = useMemo(() => getUpcomingWeekdays(5), [])
+  const [selectedDate, setSelectedDate] = useState<string>(days[0]?.iso ?? '')
+  const [selectedTime, setSelectedTime] = useState<string>('')
+  const [modalOpen, setModalOpen] = useState(false)
+  const [unavailable, setUnavailable] = useState<string[]>([])
+  const [submitting, setSubmitting] = useState(false)
+  const [confirmed, setConfirmed] = useState(false)
+  const [error, setError] = useState('')
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true })
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }, [])
 
+  useEffect(() => {
+    if (!selectedDate) return
+    let active = true
+    fetch(`${UPSTREAM}/api/availability?date=${encodeURIComponent(selectedDate)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!active || !data) return
+        if (Array.isArray(data.unavailable)) setUnavailable(data.unavailable)
+        else setUnavailable([])
+      })
+      .catch(() => {
+        if (active) setUnavailable([])
+      })
+    return () => { active = false }
+  }, [selectedDate])
+
+  async function handleConfirm() {
+    if (!selectedDate || !selectedTime || submitting) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const response = await fetch(`${UPSTREAM}/api/book`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: inquiry.name,
+          email: inquiry.email,
+          phone: inquiry.phone,
+          date: selectedDate,
+          time: selectedTime,
+        }),
+      })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null)
+        throw new Error(body?.error || body?.message || 'Could not confirm your interview slot. Please try again.')
+      }
+      setModalOpen(false)
+      setConfirmed(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not confirm your interview slot. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const activeDay = days.find(d => d.iso === selectedDate)
+
   return (
-    <section className="interview-view" id="interview-view" aria-labelledby="interview-title">
-      <h2 id="interview-title" ref={headingRef} tabIndex={-1} className="sr-only">
-        Book Your Interview, {inquiry.name.split(/\s+/)[0]}
-      </h2>
-      <div className="interview-frame-wrap">
-        <iframe
-          src="https://interview-booking-fns.vercel.app/"
-          title="Book Your Interview — FIRST NOBLE STEP"
-          className="interview-frame"
-          loading="eager"
-        />
+    <section className="fns-interview-page" id="interview-view" aria-labelledby="interview-title">
+      <header className="fns-interview-header">
+        <div className="fns-interview-logo">
+          <img src="/images/fieldwork-mark.png" alt="FIRST NOBLE STEP" width="44" height="44" />
+        </div>
+        <h1 id="interview-title" ref={headingRef} tabIndex={-1}>Book Your Interview</h1>
+      </header>
+
+      <div className="fns-interview-body">
+        {confirmed ? (
+          <div className="fns-interview-confirmed">
+            <CheckCircle2 size={46} strokeWidth={1.6} />
+            <h2>Interview Confirmed</h2>
+            <p>
+              <strong>{activeDay?.fullLabel ?? selectedDate}</strong> · <strong>{selectedTime}</strong>
+            </p>
+            <p className="fns-confirmed-sub">
+              Confirmation email sent to <strong>{inquiry.email}</strong>.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="fns-days-row" role="radiogroup" aria-label="Select interview date">
+              {days.map(day => (
+                <button
+                  key={day.iso}
+                  type="button"
+                  role="radio"
+                  aria-checked={selectedDate === day.iso}
+                  className={`fns-day-card ${selectedDate === day.iso ? 'is-active' : ''}`}
+                  onClick={() => { setSelectedDate(day.iso); setSelectedTime(''); setError('') }}
+                >
+                  <span className="fns-day-name">{day.dayName}</span>
+                  <strong className="fns-day-num">{day.dayNum}</strong>
+                  <span className="fns-day-month">{day.monthName}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="fns-slots-grid" role="radiogroup" aria-label="Select interview time">
+              {TIME_SLOTS.map(slot => {
+                const isBooked = unavailable.includes(slot)
+                return (
+                  <button
+                    key={slot}
+                    type="button"
+                    role="radio"
+                    aria-checked={selectedTime === slot}
+                    disabled={isBooked}
+                    className={`fns-slot-btn ${selectedTime === slot ? 'is-active' : ''} ${isBooked ? 'is-booked' : ''}`}
+                    onClick={() => { setSelectedTime(slot); setError(''); setModalOpen(true) }}
+                  >
+                    <span>{slot}</span>
+                    {isBooked && <small>Booked</small>}
+                  </button>
+                )
+              })}
+            </div>
+          </>
+        )}
       </div>
+
+      {modalOpen && (
+        <div className="fns-modal-backdrop" role="presentation" onClick={() => !submitting && setModalOpen(false)}>
+          <div className="fns-modal" role="dialog" aria-modal="true" aria-labelledby="fns-modal-title" onClick={e => e.stopPropagation()}>
+            <h2 id="fns-modal-title">Schedule your interview</h2>
+            <p className="fns-modal-when">{activeDay?.fullLabel ?? selectedDate} · {selectedTime}</p>
+            {error && <div className="fns-modal-error" role="alert">{error}</div>}
+            <div className="fns-modal-actions">
+              <button type="button" className="fns-btn-cancel" disabled={submitting} onClick={() => setModalOpen(false)}>
+                Cancel
+              </button>
+              <button type="button" className="fns-btn-confirm" disabled={submitting} onClick={handleConfirm}>
+                {submitting ? 'Sending…' : 'Send confirmation email'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
