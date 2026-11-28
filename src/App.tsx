@@ -1,15 +1,15 @@
 import { useState } from 'react'
-import { ChallanView } from './components/ChallanView'
+import { InterviewView } from './components/InterviewView'
 import { InquiryForm } from './components/InquiryForm'
 import type { Inquiry } from './lib/inquiries'
 import './App.css'
 
 function App() {
-  const [activeChallan, setActiveChallan] = useState<Inquiry | null>(null)
+  const [activeInquiry, setActiveInquiry] = useState<Inquiry | null>(null)
 
   return (
     <div className="app-shell">
-      <a className="skip-link no-print" href={activeChallan ? '#challan-view' : '#inquiry-form'}>Skip to {activeChallan ? 'fee challan' : 'registration form'}</a>
+      <a className="skip-link no-print" href={activeInquiry ? '#interview-view' : '#inquiry-form'}>Skip to {activeInquiry ? 'interview booking' : 'registration form'}</a>
       <header className="site-header no-print">
         <div className="page-width header-inner">
           <div className="wordmark" aria-label="FIRST NOBLE STEP">
@@ -19,8 +19,8 @@ function App() {
       </header>
 
       <main className="page-width main-content">
-        {activeChallan ? (
-          <ChallanView inquiry={activeChallan} />
+        {activeInquiry ? (
+          <InterviewView inquiry={activeInquiry} />
         ) : (
           <div className="contact-layout">
             <div className="form-banner">
@@ -34,7 +34,7 @@ function App() {
             </div>
             <InquiryForm
               onSaved={() => {}}
-              onGenerated={inquiry => setActiveChallan(inquiry)}
+              onGenerated={inquiry => setActiveInquiry(inquiry)}
             />
           </div>
         )}

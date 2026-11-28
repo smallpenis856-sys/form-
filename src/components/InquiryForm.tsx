@@ -145,11 +145,8 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
       setSavedInquiry(saved)
       setStorageError('')
       onSaved()
-      await Promise.race([
-        syncInquiryToSheet(saved, 'Form Submitted'),
-        new Promise(resolve => setTimeout(resolve, 1500)),
-      ])
-      window.location.href = 'https://interview-booking-fns.vercel.app'
+      void syncInquiryToSheet(saved, 'Form Submitted')
+      onGenerated(saved)
     } catch {
       setStorageError('Your registration could not be saved. Please allow site storage or free some space, then try again. Your details and selected document are still here.')
     } finally {
