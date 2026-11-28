@@ -49,6 +49,7 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const [unavailable, setUnavailable] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
+  const [zoomLink, setZoomLink] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -87,14 +88,19 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
         time: selectedTime,
         fullLabel: activeDay?.fullLabel ?? selectedDate,
       }
-      if (WEBHOOK_URL) {
-        await fetch(WEBHOOK_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload),
-        })
+      if (!WEBHOOK_URL) {
+        throw new Error('Booking webhook is not configured.')
       }
+      const res = await fetch(WEBHOOK_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || `Booking failed (HTTP ${res.status}). Check Apps Script deployment.`)
+      }
+      if (data.zoomLink) setZoomLink(String(data.zoomLink))
       setModalOpen(false)
       setConfirmed(true)
     } catch (err) {
@@ -126,6 +132,11 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
             <p className="fns-confirmed-sub">
               Confirmation email sent to <strong>{inquiry.email}</strong>.
             </p>
+            {zoomLink && (
+              <p className="fns-confirmed-sub">
+                Zoom Link: <a href={zoomLink} target="_blank" rel="noreferrer">{zoomLink}</a>
+              </p>
+            )}
           </div>
         ) : (
           <>

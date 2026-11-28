@@ -4,7 +4,10 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
-const ZOOM_LINK = 'https://zoom.us/j/YOUR_MEETING_ID'; // <-- Apna Zoom link yahan dalein
+// Fallback static Zoom link (used only if Zoom Server-to-Server OAuth Script Properties are not set).
+// For auto-generated Zoom links per interview, add these in Apps Script -> Project Settings -> Script Properties:
+//   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET
+const ZOOM_LINK = '';
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -73,6 +76,13 @@ function handleInterviewBooking(data) {
   const timeStr = String(data.time || '').trim();
   const fullLabel = String(data.fullLabel || dateStr);
 
+  if (!email) {
+    return jsonOut({ ok: false, error: 'Student email is missing.' });
+  }
+
+  const start = parseSlotDateTime(dateStr, timeStr);
+  const zoomLink = createZoomMeeting(name, start) || ZOOM_LINK;
+
   // 1. Update status in Google Sheet if reference exists
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
@@ -89,7 +99,6 @@ function handleInterviewBooking(data) {
 
   // 2. Create Google Calendar event (20-minute slot)
   try {
-    const start = parseSlotDateTime(dateStr, timeStr);
     if (start) {
       const end = new Date(start.getTime() + 20 * 60 * 1000);
       CalendarApp.getDefaultCalendar().createEvent(
@@ -102,8 +111,8 @@ function handleInterviewBooking(data) {
             '\nEmail: ' + email +
             '\nPhone: ' + (data.phone || '') +
             '\nRef: ' + (data.reference || '') +
-            '\nZoom Link: ' + ZOOM_LINK,
-          location: ZOOM_LINK,
+            (zoomLink ? '\nZoom Link: ' + zoomLink : ''),
+          location: zoomLink,
           guests: email,
           sendInvites: true,
         }
@@ -114,22 +123,68 @@ function handleInterviewBooking(data) {
   }
 
   // 3. Send confirmation email via Gmail
-  if (email) {
-    MailApp.sendEmail({
-      to: email,
-      subject: 'Interview Confirmed — FIRST NOBLE STEP',
-      body:
-        'Dear ' + name + ',\n\n' +
-        'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
-        'Date: ' + fullLabel + '\n' +
-        'Time: ' + timeStr + '\n' +
-        'Zoom Link: ' + ZOOM_LINK + '\n' +
-        'Reference: ' + (data.reference || '') + '\n\n' +
-        'Best regards,\nFIRST NOBLE STEP',
-    });
-  }
+  MailApp.sendEmail({
+    to: email,
+    subject: 'Interview Confirmed — FIRST NOBLE STEP',
+    body:
+      'Dear ' + name + ',\n\n' +
+      'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
+      'Date: ' + fullLabel + '\n' +
+      'Time: ' + timeStr + '\n' +
+      (zoomLink ? 'Zoom Meeting Link: ' + zoomLink + '\n' : '') +
+      'Reference: ' + (data.reference || '') + '\n\n' +
+      'Best regards,\nFIRST NOBLE STEP',
+  });
 
-  return jsonOut({ ok: true, action: 'interview_booked' });
+  return jsonOut({ ok: true, action: 'interview_booked', zoomLink: zoomLink });
+}
+
+function createZoomMeeting(name, startDate) {
+  const props = PropertiesService.getScriptProperties();
+  const accountId = props.getProperty('ZOOM_ACCOUNT_ID');
+  const clientId = props.getProperty('ZOOM_CLIENT_ID');
+  const clientSecret = props.getProperty('ZOOM_CLIENT_SECRET');
+  if (!accountId || !clientId || !clientSecret) return '';
+
+  try {
+    const tokenRes = UrlFetchApp.fetch(
+      'https://zoom.us/oauth/token?grant_type=account_credentials&account_id=' + encodeURIComponent(accountId),
+      {
+        method: 'post',
+        headers: { Authorization: 'Basic ' + Utilities.base64Encode(clientId + ':' + clientSecret) },
+        muteHttpExceptions: true,
+      }
+    );
+    const tokenData = JSON.parse(tokenRes.getContentText());
+    if (!tokenData.access_token) {
+      Logger.log('Zoom token error: ' + tokenRes.getContentText());
+      return '';
+    }
+
+    const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
+    const startTime = startDate
+      ? Utilities.formatDate(startDate, tz, "yyyy-MM-dd'T'HH:mm:ss")
+      : undefined;
+
+    const meetingRes = UrlFetchApp.fetch('https://api.zoom.us/v2/users/me/meetings', {
+      method: 'post',
+      contentType: 'application/json',
+      headers: { Authorization: 'Bearer ' + tokenData.access_token },
+      payload: JSON.stringify({
+        topic: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
+        type: 2,
+        start_time: startTime,
+        duration: 20,
+        timezone: tz,
+      }),
+      muteHttpExceptions: true,
+    });
+    const meetingData = JSON.parse(meetingRes.getContentText());
+    return meetingData.join_url || '';
+  } catch (err) {
+    Logger.log('Zoom API error: ' + err);
+    return '';
+  }
 }
 
 function parseSlotDateTime(dateStr, timeStr) {
