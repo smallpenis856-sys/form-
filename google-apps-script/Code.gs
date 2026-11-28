@@ -4,6 +4,7 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
+const ZOOM_LINK = 'https://zoom.us/j/YOUR_MEETING_ID'; // <-- Apna Zoom link yahan dalein
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -87,19 +88,29 @@ function handleInterviewBooking(data) {
   }
 
   // 2. Create Google Calendar event (20-minute slot)
-  const start = parseSlotDateTime(dateStr, timeStr);
-  if (start) {
-    const end = new Date(start.getTime() + 20 * 60 * 1000);
-    CalendarApp.getDefaultCalendar().createEvent(
-      'Interview — ' + name + ' (FIRST NOBLE STEP)',
-      start,
-      end,
-      {
-        description: 'Student: ' + name + '\nEmail: ' + email + '\nPhone: ' + (data.phone || '') + '\nRef: ' + (data.reference || ''),
-        guests: email,
-        sendInvites: true,
-      }
-    );
+  try {
+    const start = parseSlotDateTime(dateStr, timeStr);
+    if (start) {
+      const end = new Date(start.getTime() + 20 * 60 * 1000);
+      CalendarApp.getDefaultCalendar().createEvent(
+        'Interview — ' + name + ' (FIRST NOBLE STEP)',
+        start,
+        end,
+        {
+          description:
+            'Student: ' + name +
+            '\nEmail: ' + email +
+            '\nPhone: ' + (data.phone || '') +
+            '\nRef: ' + (data.reference || '') +
+            '\nZoom Link: ' + ZOOM_LINK,
+          location: ZOOM_LINK,
+          guests: email,
+          sendInvites: true,
+        }
+      );
+    }
+  } catch (calErr) {
+    Logger.log('Calendar error: ' + calErr);
   }
 
   // 3. Send confirmation email via Gmail
@@ -112,6 +123,7 @@ function handleInterviewBooking(data) {
         'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
         'Date: ' + fullLabel + '\n' +
         'Time: ' + timeStr + '\n' +
+        'Zoom Link: ' + ZOOM_LINK + '\n' +
         'Reference: ' + (data.reference || '') + '\n\n' +
         'Best regards,\nFIRST NOBLE STEP',
     });
