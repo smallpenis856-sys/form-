@@ -81,7 +81,11 @@ function handleInterviewBooking(data) {
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
-  const zoomLink = createZoomMeeting(name, start) || ZOOM_LINK;
+  const zoomResult = createZoomMeeting(name, start);
+  if (zoomResult.error) {
+    return jsonOut({ ok: false, error: zoomResult.error });
+  }
+  const zoomLink = zoomResult.url || ZOOM_LINK;
 
   // 1. Update status in Google Sheet if reference exists
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -141,10 +145,10 @@ function handleInterviewBooking(data) {
 
 function createZoomMeeting(name, startDate) {
   const props = PropertiesService.getScriptProperties();
-  const accountId = props.getProperty('ZOOM_ACCOUNT_ID');
-  const clientId = props.getProperty('ZOOM_CLIENT_ID');
-  const clientSecret = props.getProperty('ZOOM_CLIENT_SECRET');
-  if (!accountId || !clientId || !clientSecret) return '';
+  const accountId = (props.getProperty('ZOOM_ACCOUNT_ID') || '').trim();
+  const clientId = (props.getProperty('ZOOM_CLIENT_ID') || '').trim();
+  const clientSecret = (props.getProperty('ZOOM_CLIENT_SECRET') || '').trim();
+  if (!accountId || !clientId || !clientSecret) return { url: '', error: '' };
 
   try {
     const tokenRes = UrlFetchApp.fetch(
@@ -157,8 +161,7 @@ function createZoomMeeting(name, startDate) {
     );
     const tokenData = JSON.parse(tokenRes.getContentText());
     if (!tokenData.access_token) {
-      Logger.log('Zoom token error: ' + tokenRes.getContentText());
-      return '';
+      return { url: '', error: 'Zoom token error: ' + (tokenData.reason || tokenData.message || tokenRes.getContentText()) };
     }
 
     const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
@@ -180,10 +183,12 @@ function createZoomMeeting(name, startDate) {
       muteHttpExceptions: true,
     });
     const meetingData = JSON.parse(meetingRes.getContentText());
-    return meetingData.join_url || '';
+    if (!meetingData.join_url) {
+      return { url: '', error: 'Zoom meeting error: ' + (meetingData.message || meetingRes.getContentText()) };
+    }
+    return { url: meetingData.join_url, error: '' };
   } catch (err) {
-    Logger.log('Zoom API error: ' + err);
-    return '';
+    return { url: '', error: 'Zoom API error: ' + err };
   }
 }
 
