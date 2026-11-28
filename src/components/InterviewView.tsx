@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { CheckCircle2 } from 'lucide-react'
 import type { Inquiry } from '../lib/inquiries'
 
-const UPSTREAM = 'https://interview-booking-fns.vercel.app'
+const UPSTREAM = ''
 
 const TIME_SLOTS = [
   '12:00 PM', '12:20 PM', '12:40 PM',
