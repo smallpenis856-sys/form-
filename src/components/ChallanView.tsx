@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Download, Printer } from 'lucide-react'
+import { Calendar, Download, Printer } from 'lucide-react'
 import { buildChallan, fitChallanText } from '../lib/challan'
 import { downloadChallanPdf } from '../lib/challanPdf'
 import type { Inquiry } from '../lib/inquiries'
@@ -51,6 +51,14 @@ export function ChallanView({ inquiry }: { inquiry: Inquiry }) {
           <button type="button" className="archive-button" disabled={savingPdf} onClick={handleSavePdf}>
             <Download size={15} />{savingPdf ? 'Saving PDF…' : 'Save as PDF'}
           </button>
+          <a
+            className="primary-button"
+            href="https://interview-booking-fns.vercel.app"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <Calendar size={16} />Schedule Interview
+          </a>
         </div>
       </div>
 

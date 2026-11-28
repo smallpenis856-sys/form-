@@ -4,6 +4,7 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
+const ZOOM_LINK = 'https://zoom.us/j/YOUR_MEETING_ID'; // <-- Apna Zoom link yahan dalein
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -15,7 +16,13 @@ function doPost(e) {
   lock.waitLock(15000);
   try {
     const data = JSON.parse(e.postData.contents);
-    if (!data || !data.reference || !data.name) {
+    if (!data) return jsonOut({ ok: false, error: 'Missing payload' });
+
+    if (data.action === 'book_interview') {
+      return handleInterviewBooking(data);
+    }
+
+    if (!data.reference || !data.name) {
       return jsonOut({ ok: false, error: 'Missing required fields' });
     }
 
@@ -57,6 +64,84 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+function handleInterviewBooking(data) {
+  const name = safeCell(data.name);
+  const email = String(data.email || '').trim();
+  const dateStr = String(data.date || '').trim();
+  const timeStr = String(data.time || '').trim();
+  const fullLabel = String(data.fullLabel || dateStr);
+
+  // 1. Update status in Google Sheet if reference exists
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+  const lastRow = sheet.getLastRow();
+  if (data.reference && lastRow > 1) {
+    const refs = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (let i = 0; i < refs.length; i++) {
+      if (String(refs[i][0]) === String(data.reference)) {
+        sheet.getRange(i + 2, 3).setValue('Interview: ' + dateStr + ' ' + timeStr);
+        break;
+      }
+    }
+  }
+
+  // 2. Create Google Calendar event (20-minute slot)
+  try {
+    const start = parseSlotDateTime(dateStr, timeStr);
+    if (start) {
+      const end = new Date(start.getTime() + 20 * 60 * 1000);
+      CalendarApp.getDefaultCalendar().createEvent(
+        'Interview — ' + name + ' (FIRST NOBLE STEP)',
+        start,
+        end,
+        {
+          description:
+            'Student: ' + name +
+            '\nEmail: ' + email +
+            '\nPhone: ' + (data.phone || '') +
+            '\nRef: ' + (data.reference || '') +
+            '\nZoom Link: ' + ZOOM_LINK,
+          location: ZOOM_LINK,
+          guests: email,
+          sendInvites: true,
+        }
+      );
+    }
+  } catch (calErr) {
+    Logger.log('Calendar error: ' + calErr);
+  }
+
+  // 3. Send confirmation email via Gmail
+  if (email) {
+    MailApp.sendEmail({
+      to: email,
+      subject: 'Interview Confirmed — FIRST NOBLE STEP',
+      body:
+        'Dear ' + name + ',\n\n' +
+        'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
+        'Date: ' + fullLabel + '\n' +
+        'Time: ' + timeStr + '\n' +
+        'Zoom Link: ' + ZOOM_LINK + '\n' +
+        'Reference: ' + (data.reference || '') + '\n\n' +
+        'Best regards,\nFIRST NOBLE STEP',
+    });
+  }
+
+  return jsonOut({ ok: true, action: 'interview_booked' });
+}
+
+function parseSlotDateTime(dateStr, timeStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
+  const t = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(timeStr);
+  if (!m || !t) return null;
+  let hour = parseInt(t[1], 10);
+  const min = parseInt(t[2], 10);
+  const ampm = t[3].toUpperCase();
+  if (ampm === 'PM' && hour !== 12) hour += 12;
+  if (ampm === 'AM' && hour === 12) hour = 0;
+  return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), hour, min, 0);
 }
 
 function jsonOut(obj) {

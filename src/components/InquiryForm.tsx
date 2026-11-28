@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, GraduationCap, Landmark, Mail, Send, Upload, UserRound } from 'lucide-react'
-import { academicLevelOptions, degreePrograms, emptyForm, FILE_ACCEPT, institutionCategories, saveInquiry, validate } from '../lib/inquiries'
-import type { FieldErrors, FieldName, FileField, FormValues, Inquiry, InstitutionCategory, TextField } from '../lib/inquiries'
+import { ArrowLeft, ArrowRight, Check, Landmark, Mail, Send, UserRound } from 'lucide-react'
+import { academicLevelOptions, degreePrograms, emptyForm, institutionCategories, saveInquiry, validate } from '../lib/inquiries'
+import type { FieldErrors, FieldName, FormValues, Inquiry, InstitutionCategory, TextField } from '../lib/inquiries'
 import { syncInquiryToSheet } from '../lib/sheets'
 
 function WhatsAppIcon() {
@@ -26,23 +26,6 @@ function FieldLabel({ name, optional, children }: { name: FieldName; optional?: 
 
 function FieldError({ name, errors }: { name: FieldName; errors: FieldErrors }) {
   return errors[name] ? <p id={`${name}-error`} className="field-error">{errors[name]}</p> : null
-}
-
-function DocumentField({ name, label, help, file, errors, onChange }: { name: FileField; label: string; help?: string; file: File | null; errors: FieldErrors; onChange: (file: File | null) => void }) {
-  const describedBy = [help ? `${name}-help` : '', errors[name] ? `${name}-error` : ''].filter(Boolean).join(' ') || undefined
-  return (
-    <div className="form-field">
-      <FieldLabel name={name} optional>{label}</FieldLabel>
-      {help && <p className="field-help" id={`${name}-help`}>{help}</p>}
-      <div className={`document-input ${errors[name] ? 'has-error' : ''}`}>
-        <Upload size={18} strokeWidth={1.5} aria-hidden="true" />
-        <span className="document-caption"><strong>{file?.name || 'Choose a file'}</strong></span>
-        <span className="document-browse">{file ? 'Replace' : 'Browse'}</span>
-        <input type="file" id={name} name={name} accept={FILE_ACCEPT} aria-invalid={Boolean(errors[name])} aria-describedby={describedBy} onChange={event => onChange(event.target.files?.[0] || null)} />
-      </div>
-      <FieldError name={name} errors={errors} />
-    </div>
-  )
 }
 
 function PaymentNotice() {
@@ -146,7 +129,7 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
       setStorageError('')
       onSaved()
       void syncInquiryToSheet(saved, 'Form Submitted')
-      setStep('notice')
+      onGenerated(saved)
     } catch {
       setStorageError('Your registration could not be saved. Please allow site storage or free some space, then try again. Your details and selected document are still here.')
     } finally {
@@ -224,7 +207,6 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
     )
   }
 
-  const isIntermediate = values.degree === 'Intermediate'
   const level = academicLevelOptions(values.degree)
 
   return (
@@ -259,22 +241,6 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
               <input {...fieldProps('phone')} type="tel" autoComplete="tel" inputMode="tel" maxLength={30} placeholder="Enter WhatsApp number" onChange={event => update('phone', event.target.value)} />
             </div>
             <FieldError name="phone" errors={errors} />
-          </div>
-          <div className="form-field">
-            <FieldLabel name="address">Correspondence address</FieldLabel>
-            <p className="field-help" id="address-hint">For certificate and experience letter dispatch.</p>
-            <div className={`textarea-wrap ${errors.address ? 'has-error' : ''}`}>
-              <textarea {...fieldProps('address')} aria-describedby={`address-hint${errors.address ? ' address-error' : ''}`} autoComplete="street-address" maxLength={2000} placeholder="House / street, area, city and postal code" rows={2} onChange={event => update('address', event.target.value)} />
-            </div>
-            <FieldError name="address" errors={errors} />
-          </div>
-          <div className="form-field">
-            <FieldLabel name="university">University / college name</FieldLabel>
-            <div className={`input-wrap ${errors.university ? 'has-error' : ''}`}>
-              <GraduationCap size={18} strokeWidth={1.55} />
-              <input {...fieldProps('university')} type="text" autoComplete="organization" maxLength={200} placeholder="Your university or college name" onChange={event => update('university', event.target.value)} />
-            </div>
-            <FieldError name="university" errors={errors} />
           </div>
           <div className={level.kind === 'none' ? 'academic-row academic-row-single' : 'academic-row'}>
             <div className="form-field">
@@ -313,19 +279,11 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
               </div>
             )}
           </div>
-          <DocumentField
-            name="universityCard"
-            label={isIntermediate ? 'Upload college / high school card' : 'Upload university card'}
-            help="If you don’t have a card, upload your CNIC or Intermediate certificate."
-            file={values.universityCard}
-            errors={errors}
-            onChange={file => update('universityCard', file)}
-          />
         </fieldset>
         {storageError && <div className="storage-error" role="alert">{storageError}</div>}
         <button className="primary-button submit-button" type="submit" disabled={saving}><span><Send size={16} strokeWidth={1.65} />{saving ? 'Saving…' : 'Continue'}</span><ArrowRight size={19} strokeWidth={1.7} /></button>
       </form>
-      <span className="sr-only" id="required-note">Fields marked with * are required. Uploading a student card is optional.</span>
+      <span className="sr-only" id="required-note">All fields marked with * are required.</span>
     </section>
   )
 }
