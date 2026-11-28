@@ -79,13 +79,14 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
         body: JSON.stringify({
           name: inquiry.name,
           email: inquiry.email,
+          phone: inquiry.phone,
           date: selectedDate,
           time: selectedTime,
         }),
       })
       if (!response.ok) {
         const body = await response.json().catch(() => null)
-        throw new Error(body?.error || 'Could not confirm your interview slot. Please try again.')
+        throw new Error(body?.error || body?.message || `Could not confirm your interview slot (${response.status}).`)
       }
       setConfirmed(true)
     } catch (err) {
