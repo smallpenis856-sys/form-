@@ -49,7 +49,6 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const [unavailable, setUnavailable] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
-  const [meetLink, setMeetLink] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
