@@ -408,3 +408,58 @@
   0% { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+.fns-spam-guide {
+  margin: 22px auto 0;
+  max-width: 420px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: #f5f7f3;
+  border: 1px solid #e1e6dd;
+  text-align: center;
+}
+
+.fns-spam-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.fns-spam-desc {
+  margin: 4px 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.fns-spam-steps {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.fns-spam-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid #daddd3;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.fns-spam-pill.is-spam {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.fns-spam-arrow {
+  color: var(--muted);
+  flex-shrink: 0;
+}

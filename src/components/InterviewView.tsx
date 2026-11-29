@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CheckCircle2 } from 'lucide-react'
+import { AlertOctagon, CheckCircle2, ChevronRight, Mail, Menu } from 'lucide-react'
 import type { Inquiry } from '../lib/inquiries'
 
 const WEBHOOK_URL = (import.meta.env.VITE_GOOGLE_SHEETS_WEBHOOK_URL ?? '').trim()
@@ -161,6 +161,17 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
             <p className="fns-confirmed-sub">
               Confirmation email sent to <strong>{inquiry.email}</strong>.
             </p>
+            <div className="fns-spam-guide" role="note">
+              <p className="fns-spam-title">Can&apos;t find the email in your Inbox?</p>
+              <p className="fns-spam-desc">Please check your <strong>Spam / Junk</strong> folder:</p>
+              <div className="fns-spam-steps">
+                <span className="fns-spam-pill"><Mail size={15} strokeWidth={2} /> Gmail</span>
+                <ChevronRight size={15} className="fns-spam-arrow" aria-hidden="true" />
+                <span className="fns-spam-pill"><Menu size={15} strokeWidth={2} /> Menu</span>
+                <ChevronRight size={15} className="fns-spam-arrow" aria-hidden="true" />
+                <span className="fns-spam-pill is-spam"><AlertOctagon size={15} strokeWidth={2} /> Spam</span>
+              </div>
+            </div>
           </div>
         ) : (
           <>
