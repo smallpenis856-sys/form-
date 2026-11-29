@@ -122,47 +122,25 @@ function createCalendarEventWithMeet(name, email, phone, reference, start) {
     '\nPhone: ' + phone +
     '\nRef: ' + reference;
 
-  try {
-    const res = UrlFetchApp.fetch(
-      'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none',
-      {
-        method: 'post',
-        contentType: 'application/json',
-        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
-        payload: JSON.stringify({
-          summary: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
-          description: desc,
-          start: { dateTime: Utilities.formatDate(start, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
-          end: { dateTime: Utilities.formatDate(end, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
-          conferenceData: {
-            createRequest: {
-              requestId: 'fns-' + Date.now(),
-              conferenceSolutionKey: { type: 'hangoutsMeet' },
-            },
-          },
-          reminders: { useDefault: true },
-        }),
-        muteHttpExceptions: true,
-      }
-    );
-    const ev = JSON.parse(res.getContentText());
-    if (ev && ev.hangoutLink) return ev.hangoutLink;
-  } catch (err) {
-    Logger.log('Calendar Meet API error: ' + err);
-  }
-
-  // Fallback: standard CalendarApp event (host-only, no guest email)
-  try {
-    CalendarApp.getDefaultCalendar().createEvent(
-      'Interview — ' + name + ' (FIRST NOBLE STEP)',
-      start,
-      end,
-      { description: desc }
-    );
-  } catch (calErr) {
-    Logger.log('Calendar fallback error: ' + calErr);
-  }
-  return '';
+  // Uses Apps Script Advanced Service: Services (+) -> Google Calendar API
+  const ev = Calendar.Events.insert(
+    {
+      summary: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
+      description: desc,
+      start: { dateTime: Utilities.formatDate(start, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+      end: { dateTime: Utilities.formatDate(end, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+      conferenceData: {
+        createRequest: {
+          requestId: 'fns-' + Date.now(),
+          conferenceSolutionKey: { type: 'hangoutsMeet' },
+        },
+      },
+      reminders: { useDefault: true },
+    },
+    'primary',
+    { conferenceDataVersion: 1, sendUpdates: 'none' }
+  );
+  return (ev && ev.hangoutLink) || '';
 }
 
 function parseSlotDateTime(dateStr, timeStr) {
