@@ -4,6 +4,7 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
+const REMINDERS_SHEET = 'Reminders';
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -95,7 +96,7 @@ function handleInterviewBooking(data) {
   // 2. Create Google Calendar event with Google Meet (host-only alert, no invite email to student)
   const meetLink = createCalendarEventWithMeet(name, email, data.phone || '', data.reference || '', start);
 
-  // 3. Send single confirmation email to student via Gmail
+  // 3. Send immediate confirmation email to student via Gmail
   MailApp.sendEmail({
     to: email,
     subject: 'Interview Confirmed — FIRST NOBLE STEP',
@@ -109,7 +110,83 @@ function handleInterviewBooking(data) {
       'Best regards,\nFIRST NOBLE STEP',
   });
 
+  // 4. Queue 1-hour, 15-minute, and exact-time reminder emails
+  if (start) {
+    queueReminders(ss, data.reference || '', name, email, start, fullLabel, timeStr, meetLink);
+  }
+
   return jsonOut({ ok: true, action: 'interview_booked', meetLink: meetLink });
+}
+
+function queueReminders(ss, reference, name, email, start, fullLabel, timeStr, meetLink) {
+  let rSheet = ss.getSheetByName(REMINDERS_SHEET);
+  if (!rSheet) {
+    rSheet = ss.insertSheet(REMINDERS_SHEET);
+    rSheet.appendRow(['Reference', 'Name', 'Email', 'StartISO', 'DateLabel', 'Time', 'MeetLink', 'Sent60', 'Sent15', 'Sent0']);
+  }
+  rSheet.appendRow([
+    safeCell(reference),
+    safeCell(name),
+    safeCell(email),
+    start.toISOString(),
+    safeCell(fullLabel),
+    safeCell(timeStr),
+    safeCell(meetLink),
+    '',
+    '',
+    '',
+  ]);
+}
+
+// Set a 1-minute Time-driven trigger in Apps Script -> Triggers (clock icon) -> Add Trigger -> sendScheduledReminders
+function sendScheduledReminders() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rSheet = ss.getSheetByName(REMINDERS_SHEET);
+  if (!rSheet || rSheet.getLastRow() < 2) return;
+
+  const now = Date.now();
+  const range = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 10);
+  const rows = range.getValues();
+  let dirty = false;
+
+  for (let i = 0; i < rows.length; i++) {
+    const [ref, name, email, startIso, fullLabel, timeStr, meetLink, sent60, sent15, sent0] = rows[i];
+    if (!email || !startIso || (sent60 && sent15 && sent0)) continue;
+    const startMs = new Date(startIso).getTime();
+    if (isNaN(startMs)) continue;
+    const minsLeft = (startMs - now) / 60000;
+
+    if (!sent60 && minsLeft <= 60 && minsLeft > 15) {
+      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your Interview is in 1 Hour — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP starts in 1 hour.');
+      rows[i][7] = 'YES';
+      dirty = true;
+    } else if (!sent15 && minsLeft <= 15 && minsLeft > 0) {
+      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your Interview is in 15 Minutes — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP starts in 15 minutes. Please get ready.');
+      rows[i][8] = 'YES';
+      dirty = true;
+    } else if (!sent0 && minsLeft <= 0 && minsLeft > -30) {
+      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Your Interview is Starting Now — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP is starting now. Please join using the link below.');
+      rows[i][9] = 'YES';
+      dirty = true;
+    }
+  }
+
+  if (dirty) range.setValues(rows);
+}
+
+function sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, subject, intro) {
+  MailApp.sendEmail({
+    to: String(email).trim(),
+    subject: subject,
+    body:
+      'Dear ' + name + ',\n\n' +
+      intro + '\n\n' +
+      'Date: ' + fullLabel + '\n' +
+      'Time: ' + timeStr + '\n' +
+      (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
+      'Reference: ' + (ref || '') + '\n\n' +
+      'Best regards,\nFIRST NOBLE STEP',
+  });
 }
 
 function createCalendarEventWithMeet(name, email, phone, reference, start) {
