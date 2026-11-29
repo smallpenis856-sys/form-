@@ -11,11 +11,10 @@ function App() {
     <div className="app-shell">
       <a className="skip-link no-print" href={activeInquiry ? '#interview-view' : '#inquiry-form'}>Skip to {activeInquiry ? 'interview booking' : 'registration form'}</a>
       <header className="site-header no-print">
-        <div className="page-width header-inner">
-          <div className="wordmark" aria-label="FIRST NOBLE STEP">
-            <img src="/images/fieldwork-mark.png" alt="FIRST NOBLE STEP" width="32" height="44" />
-          </div>
+        <div className="fns-interview-logo">
+          <img src="/images/fieldwork-mark.png" alt="FIRST NOBLE STEP" width="38" height="44" />
         </div>
+        <h1 className="site-header-title">Registration Form</h1>
       </header>
 
       <main className="page-width main-content">
