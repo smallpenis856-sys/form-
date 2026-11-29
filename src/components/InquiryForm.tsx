@@ -259,7 +259,7 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
               <MapPin size={18} strokeWidth={1.55} />
               <input {...fieldProps('address')} type="text" autoComplete="street-address" maxLength={240} placeholder="House/Street, Block/Sector, City" onChange={event => update('address', event.target.value)} />
             </div>
-            <p className="field-hint">For official letter dispatch — if you are selected, your official letter from First Noble Step will be sent to this address.</p>
+            <p className="field-hint">If you are selected, your official letter from company will be sent to this address.</p>
             <FieldError name="address" errors={errors} />
           </div>
           <div className={level.kind === 'none' ? 'academic-row academic-row-single' : 'academic-row'}>
