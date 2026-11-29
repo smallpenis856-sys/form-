@@ -245,6 +245,7 @@ function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subj
         '<p style="margin:4px 0 0;">129 CCA-3, Block-X, DHA Phase 7, Lahore, Pakistan</p>' +
         '<p style="margin:4px 0 0;">support@firstnoblestep.com &middot; firstnoblestep.com</p>' +
       '</div>' +
+      '<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#ffffff;">' + escapeHtml(ref || '') + ' ' + Date.now() + '</div>' +
     '</div></body></html>';
 
   MailApp.sendEmail({
