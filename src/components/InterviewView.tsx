@@ -49,7 +49,6 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const [unavailable, setUnavailable] = useState<string[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
-  const [zoomLink, setZoomLink] = useState('')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -100,7 +99,7 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || `Booking failed (HTTP ${res.status}). Check Apps Script deployment.`)
       }
-      if (data.zoomLink) setZoomLink(String(data.zoomLink))
+      if (data.meetLink || data.zoomLink) setMeetLink(String(data.meetLink || data.zoomLink))
       setModalOpen(false)
       setConfirmed(true)
     } catch (err) {
@@ -132,9 +131,9 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
             <p className="fns-confirmed-sub">
               Confirmation email sent to <strong>{inquiry.email}</strong>.
             </p>
-            {zoomLink && (
+            {meetLink && (
               <p className="fns-confirmed-sub">
-                Zoom Link: <a href={zoomLink} target="_blank" rel="noreferrer">{zoomLink}</a>
+                Google Meet: <a href={meetLink} target="_blank" rel="noreferrer">{meetLink}</a>
               </p>
             )}
           </div>

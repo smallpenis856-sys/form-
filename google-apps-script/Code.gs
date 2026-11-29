@@ -4,10 +4,7 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
-// Fallback static Zoom link (used only if Zoom Server-to-Server OAuth Script Properties are not set).
-// For auto-generated Zoom links per interview, add these in Apps Script -> Project Settings -> Script Properties:
-//   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET
-const ZOOM_LINK = '';
+const REMINDERS_SHEET = 'Reminders';
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -81,7 +78,6 @@ function handleInterviewBooking(data) {
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
-  const zoomLink = createZoomMeeting(name, start) || ZOOM_LINK;
 
   // 1. Update status in Google Sheet if reference exists
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -97,94 +93,177 @@ function handleInterviewBooking(data) {
     }
   }
 
-  // 2. Create Google Calendar event (20-minute slot)
-  try {
-    if (start) {
-      const end = new Date(start.getTime() + 20 * 60 * 1000);
-      CalendarApp.getDefaultCalendar().createEvent(
-        'Interview — ' + name + ' (FIRST NOBLE STEP)',
-        start,
-        end,
-        {
-          description:
-            'Student: ' + name +
-            '\nEmail: ' + email +
-            '\nPhone: ' + (data.phone || '') +
-            '\nRef: ' + (data.reference || '') +
-            (zoomLink ? '\nZoom Link: ' + zoomLink : ''),
-          location: zoomLink,
-          guests: email,
-          sendInvites: true,
-        }
-      );
-    }
-  } catch (calErr) {
-    Logger.log('Calendar error: ' + calErr);
+  // 2. Create Google Calendar event with Google Meet (host-only alert, no invite email to student)
+  const meetLink = createCalendarEventWithMeet(name, email, data.phone || '', data.reference || '', start);
+
+  // 3. Send immediate HTML confirmation email to student via Gmail
+  sendInterviewEmail(
+    email,
+    name,
+    fullLabel,
+    timeStr,
+    meetLink,
+    data.reference || '',
+    'Your interview invitation from First Noble Step',
+    'Your interview invitation.',
+    'Your next step<br>starts here.',
+    'We are pleased to invite you to an interview with First Noble Step. We look forward to learning more about you, your interests, and your experience.'
+  );
+
+  // 4. Queue 1-hour, 15-minute, and exact-time reminder emails
+  if (start) {
+    queueReminders(ss, data.reference || '', name, email, start, fullLabel, timeStr, meetLink);
   }
 
-  // 3. Send confirmation email via Gmail
-  MailApp.sendEmail({
-    to: email,
-    subject: 'Interview Confirmed — FIRST NOBLE STEP',
-    body:
-      'Dear ' + name + ',\n\n' +
-      'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
-      'Date: ' + fullLabel + '\n' +
-      'Time: ' + timeStr + '\n' +
-      (zoomLink ? 'Zoom Meeting Link: ' + zoomLink + '\n' : '') +
-      'Reference: ' + (data.reference || '') + '\n\n' +
-      'Best regards,\nFIRST NOBLE STEP',
-  });
-
-  return jsonOut({ ok: true, action: 'interview_booked', zoomLink: zoomLink });
+  return jsonOut({ ok: true, action: 'interview_booked', meetLink: meetLink });
 }
 
-function createZoomMeeting(name, startDate) {
-  const props = PropertiesService.getScriptProperties();
-  const accountId = props.getProperty('ZOOM_ACCOUNT_ID');
-  const clientId = props.getProperty('ZOOM_CLIENT_ID');
-  const clientSecret = props.getProperty('ZOOM_CLIENT_SECRET');
-  if (!accountId || !clientId || !clientSecret) return '';
-
-  try {
-    const tokenRes = UrlFetchApp.fetch(
-      'https://zoom.us/oauth/token?grant_type=account_credentials&account_id=' + encodeURIComponent(accountId),
-      {
-        method: 'post',
-        headers: { Authorization: 'Basic ' + Utilities.base64Encode(clientId + ':' + clientSecret) },
-        muteHttpExceptions: true,
-      }
-    );
-    const tokenData = JSON.parse(tokenRes.getContentText());
-    if (!tokenData.access_token) {
-      Logger.log('Zoom token error: ' + tokenRes.getContentText());
-      return '';
-    }
-
-    const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
-    const startTime = startDate
-      ? Utilities.formatDate(startDate, tz, "yyyy-MM-dd'T'HH:mm:ss")
-      : undefined;
-
-    const meetingRes = UrlFetchApp.fetch('https://api.zoom.us/v2/users/me/meetings', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + tokenData.access_token },
-      payload: JSON.stringify({
-        topic: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
-        type: 2,
-        start_time: startTime,
-        duration: 20,
-        timezone: tz,
-      }),
-      muteHttpExceptions: true,
-    });
-    const meetingData = JSON.parse(meetingRes.getContentText());
-    return meetingData.join_url || '';
-  } catch (err) {
-    Logger.log('Zoom API error: ' + err);
-    return '';
+function queueReminders(ss, reference, name, email, start, fullLabel, timeStr, meetLink) {
+  let rSheet = ss.getSheetByName(REMINDERS_SHEET);
+  if (!rSheet) {
+    rSheet = ss.insertSheet(REMINDERS_SHEET);
+    rSheet.appendRow(['Reference', 'Name', 'Email', 'StartISO', 'DateLabel', 'Time', 'MeetLink', 'Sent60', 'Sent15', 'Sent0']);
   }
+  rSheet.appendRow([
+    safeCell(reference),
+    safeCell(name),
+    safeCell(email),
+    start.toISOString(),
+    safeCell(fullLabel),
+    safeCell(timeStr),
+    safeCell(meetLink),
+    '',
+    '',
+    '',
+  ]);
+}
+
+// Set a 1-minute Time-driven trigger in Apps Script -> Triggers (clock icon) -> Add Trigger -> sendScheduledReminders
+function sendScheduledReminders() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rSheet = ss.getSheetByName(REMINDERS_SHEET);
+  if (!rSheet || rSheet.getLastRow() < 2) return;
+
+  const now = Date.now();
+  const range = rSheet.getRange(2, 1, rSheet.getLastRow() - 1, 10);
+  const rows = range.getValues();
+  let dirty = false;
+
+  for (let i = 0; i < rows.length; i++) {
+    const [ref, name, email, startIso, fullLabel, timeStr, meetLink, sent60, sent15, sent0] = rows[i];
+    if (!email || !startIso || (sent60 && sent15 && sent0)) continue;
+    const startMs = new Date(startIso).getTime();
+    if (isNaN(startMs)) continue;
+    const minsLeft = (startMs - now) / 60000;
+
+    if (!sent60 && minsLeft <= 60 && minsLeft > 15) {
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 1 hour — First Noble Step', 'Interview reminder · 1 hour left.', 'Starting in<br>one hour.', 'This is a reminder that your interview with First Noble Step starts in 1 hour. Please make sure your camera, microphone, and internet connection are ready.');
+      rows[i][7] = 'YES';
+      dirty = true;
+    } else if (!sent15 && minsLeft <= 15 && minsLeft > 0) {
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 15 minutes — First Noble Step', 'Interview reminder · 15 minutes left.', 'Almost time<br>to join.', 'Your interview with First Noble Step starts in 15 minutes. Please get ready and join on time using the button below.');
+      rows[i][8] = 'YES';
+      dirty = true;
+    } else if (!sent0 && minsLeft <= 0 && minsLeft > -30) {
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Your interview is starting now — First Noble Step', 'Your interview is starting now.', 'We are ready<br>for you.', 'Your interview with First Noble Step is starting now. Please join the meeting right away using the button below.');
+      rows[i][9] = 'YES';
+      dirty = true;
+    }
+  }
+
+  if (dirty) range.setValues(rows);
+}
+
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subject, eyebrow, headlineHtml, intro) {
+  const safeName = escapeHtml(name);
+  const safeDate = escapeHtml(fullLabel);
+  const safeTime = escapeHtml(timeStr + ' (PKT)');
+  const safeRef = escapeHtml(ref || '');
+  const safeMeet = escapeHtml(meetLink || '');
+  const logoUrl = 'https://form-ebon-chi.vercel.app/images/fieldwork-mark.png';
+
+  const htmlBody =
+    '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;">' +
+    '<div style="max-width:640px;margin:0 auto;padding:32px 24px 56px;">' +
+      '<p style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1d1d1f;">' + escapeHtml(eyebrow) + '</p>' +
+      '<div style="margin-top:36px;"><img src="' + logoUrl + '" alt="First Noble Step" width="72" style="display:block;width:72px;height:auto;border:0;"></div>' +
+      '<h1 style="margin:28px 0 0;font-size:44px;line-height:1.06;font-weight:700;letter-spacing:-0.04em;color:#1d1d1f;">' + headlineHtml + '</h1>' +
+      '<div style="margin-top:24px;color:#777b80;font-size:17px;line-height:1.55;">' +
+        '<p style="margin:0 0 14px;">Hello ' + safeName + ',</p>' +
+        '<p style="margin:0;">' + escapeHtml(intro) + '</p>' +
+      '</div>' +
+      '<div style="margin:28px 0 24px;border-top:1px solid #e8ece9;">' +
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:15px;">' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Candidate</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeName + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Date</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeDate + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Format</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">Online via Google Meet</td></tr>' +
+          (safeRef ? '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Reference</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeRef + '</td></tr>' : '') +
+        '</table>' +
+      '</div>' +
+      (safeMeet
+        ? '<div style="margin-top:24px;"><a href="' + safeMeet + '" style="display:inline-block;background:#086b35;color:#ffffff;text-decoration:none;font-size:16px;font-weight:600;padding:14px 28px;border-radius:999px;">Join Google Meet</a></div>' +
+          '<p style="margin:12px 0 0;font-size:13px;color:#777b80;word-break:break-all;">Meeting link: <a href="' + safeMeet + '" style="color:#086b35;">' + safeMeet + '</a></p>'
+        : '') +
+      '<div style="margin-top:56px;padding-top:20px;border-top:1px solid #e8ece9;color:#8a8f8b;font-size:13px;line-height:1.6;">' +
+        '<p style="margin:0;">First Noble Step Private Limited</p>' +
+        '<p style="margin:4px 0 0;">129 CCA-3, Block-X, DHA Phase 7, Lahore, Pakistan</p>' +
+        '<p style="margin:4px 0 0;">support@firstnoblestep.com &middot; firstnoblestep.com</p>' +
+      '</div>' +
+    '</div></body></html>';
+
+  MailApp.sendEmail({
+    to: String(email).trim(),
+    subject: subject,
+    body:
+      'Hello ' + name + ',\n\n' +
+      intro + '\n\n' +
+      'Date: ' + fullLabel + '\n' +
+      'Time: ' + timeStr + ' (PKT)\n' +
+      (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
+      (ref ? 'Reference: ' + ref + '\n' : '') + '\n' +
+      'First Noble Step Private Limited',
+    htmlBody: htmlBody,
+  });
+}
+
+function createCalendarEventWithMeet(name, email, phone, reference, start) {
+  if (!start) return '';
+  const end = new Date(start.getTime() + 20 * 60 * 1000);
+  const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
+  const desc =
+    'Student: ' + name +
+    '\nEmail: ' + email +
+    '\nPhone: ' + phone +
+    '\nRef: ' + reference;
+
+  // Uses Apps Script Advanced Service: Services (+) -> Google Calendar API
+  const ev = Calendar.Events.insert(
+    {
+      summary: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
+      description: desc,
+      start: { dateTime: Utilities.formatDate(start, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+      end: { dateTime: Utilities.formatDate(end, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+      conferenceData: {
+        createRequest: {
+          requestId: 'fns-' + Date.now(),
+          conferenceSolutionKey: { type: 'hangoutsMeet' },
+        },
+      },
+      reminders: { useDefault: true },
+    },
+    'primary',
+    { conferenceDataVersion: 1, sendUpdates: 'none' }
+  );
+  return (ev && ev.hangoutLink) || '';
 }
 
 function parseSlotDateTime(dateStr, timeStr) {
