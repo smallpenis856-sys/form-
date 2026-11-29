@@ -4,10 +4,6 @@
 // and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
 
 const SHEET_NAME = 'Registrations';
-// Fallback static Zoom link (used only if Zoom Server-to-Server OAuth Script Properties are not set).
-// For auto-generated Zoom links per interview, add these in Apps Script -> Project Settings -> Script Properties:
-//   ZOOM_ACCOUNT_ID, ZOOM_CLIENT_ID, ZOOM_CLIENT_SECRET
-const ZOOM_LINK = '';
 
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
@@ -81,11 +77,6 @@ function handleInterviewBooking(data) {
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
-  const zoomResult = createZoomMeeting(name, start);
-  if (zoomResult.error) {
-    return jsonOut({ ok: false, error: zoomResult.error });
-  }
-  const zoomLink = zoomResult.url || ZOOM_LINK;
 
   // 1. Update status in Google Sheet if reference exists
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -101,32 +92,10 @@ function handleInterviewBooking(data) {
     }
   }
 
-  // 2. Create Google Calendar event (20-minute slot)
-  try {
-    if (start) {
-      const end = new Date(start.getTime() + 20 * 60 * 1000);
-      CalendarApp.getDefaultCalendar().createEvent(
-        'Interview — ' + name + ' (FIRST NOBLE STEP)',
-        start,
-        end,
-        {
-          description:
-            'Student: ' + name +
-            '\nEmail: ' + email +
-            '\nPhone: ' + (data.phone || '') +
-            '\nRef: ' + (data.reference || '') +
-            (zoomLink ? '\nZoom Link: ' + zoomLink : ''),
-          location: zoomLink,
-          guests: email,
-          sendInvites: true,
-        }
-      );
-    }
-  } catch (calErr) {
-    Logger.log('Calendar error: ' + calErr);
-  }
+  // 2. Create Google Calendar event with Google Meet (host-only alert, no invite email to student)
+  const meetLink = createCalendarEventWithMeet(name, email, data.phone || '', data.reference || '', start);
 
-  // 3. Send confirmation email via Gmail
+  // 3. Send single confirmation email to student via Gmail
   MailApp.sendEmail({
     to: email,
     subject: 'Interview Confirmed — FIRST NOBLE STEP',
@@ -135,61 +104,65 @@ function handleInterviewBooking(data) {
       'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
       'Date: ' + fullLabel + '\n' +
       'Time: ' + timeStr + '\n' +
-      (zoomLink ? 'Zoom Meeting Link: ' + zoomLink + '\n' : '') +
+      (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
       'Reference: ' + (data.reference || '') + '\n\n' +
       'Best regards,\nFIRST NOBLE STEP',
   });
 
-  return jsonOut({ ok: true, action: 'interview_booked', zoomLink: zoomLink });
+  return jsonOut({ ok: true, action: 'interview_booked', meetLink: meetLink });
 }
 
-function createZoomMeeting(name, startDate) {
-  const props = PropertiesService.getScriptProperties();
-  const accountId = (props.getProperty('ZOOM_ACCOUNT_ID') || '').trim();
-  const clientId = (props.getProperty('ZOOM_CLIENT_ID') || '').trim();
-  const clientSecret = (props.getProperty('ZOOM_CLIENT_SECRET') || '').trim();
-  if (!accountId || !clientId || !clientSecret) return { url: '', error: '' };
+function createCalendarEventWithMeet(name, email, phone, reference, start) {
+  if (!start) return '';
+  const end = new Date(start.getTime() + 20 * 60 * 1000);
+  const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
+  const desc =
+    'Student: ' + name +
+    '\nEmail: ' + email +
+    '\nPhone: ' + phone +
+    '\nRef: ' + reference;
 
   try {
-    const tokenRes = UrlFetchApp.fetch(
-      'https://zoom.us/oauth/token?grant_type=account_credentials&account_id=' + encodeURIComponent(accountId),
+    const res = UrlFetchApp.fetch(
+      'https://www.googleapis.com/calendar/v3/calendars/primary/events?conferenceDataVersion=1&sendUpdates=none',
       {
         method: 'post',
-        headers: { Authorization: 'Basic ' + Utilities.base64Encode(clientId + ':' + clientSecret) },
+        contentType: 'application/json',
+        headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() },
+        payload: JSON.stringify({
+          summary: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
+          description: desc,
+          start: { dateTime: Utilities.formatDate(start, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+          end: { dateTime: Utilities.formatDate(end, tz, "yyyy-MM-dd'T'HH:mm:ssXXX"), timeZone: tz },
+          conferenceData: {
+            createRequest: {
+              requestId: 'fns-' + Date.now(),
+              conferenceSolutionKey: { type: 'hangoutsMeet' },
+            },
+          },
+          reminders: { useDefault: true },
+        }),
         muteHttpExceptions: true,
       }
     );
-    const tokenData = JSON.parse(tokenRes.getContentText());
-    if (!tokenData.access_token) {
-      return { url: '', error: 'Zoom token error: ' + (tokenData.reason || tokenData.message || tokenRes.getContentText()) };
-    }
-
-    const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
-    const startTime = startDate
-      ? Utilities.formatDate(startDate, tz, "yyyy-MM-dd'T'HH:mm:ss")
-      : undefined;
-
-    const meetingRes = UrlFetchApp.fetch('https://api.zoom.us/v2/users/me/meetings', {
-      method: 'post',
-      contentType: 'application/json',
-      headers: { Authorization: 'Bearer ' + tokenData.access_token },
-      payload: JSON.stringify({
-        topic: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
-        type: 2,
-        start_time: startTime,
-        duration: 20,
-        timezone: tz,
-      }),
-      muteHttpExceptions: true,
-    });
-    const meetingData = JSON.parse(meetingRes.getContentText());
-    if (!meetingData.join_url) {
-      return { url: '', error: 'Zoom meeting error: ' + (meetingData.message || meetingRes.getContentText()) };
-    }
-    return { url: meetingData.join_url, error: '' };
+    const ev = JSON.parse(res.getContentText());
+    if (ev && ev.hangoutLink) return ev.hangoutLink;
   } catch (err) {
-    return { url: '', error: 'Zoom API error: ' + err };
+    Logger.log('Calendar Meet API error: ' + err);
   }
+
+  // Fallback: standard CalendarApp event (host-only, no guest email)
+  try {
+    CalendarApp.getDefaultCalendar().createEvent(
+      'Interview — ' + name + ' (FIRST NOBLE STEP)',
+      start,
+      end,
+      { description: desc }
+    );
+  } catch (calErr) {
+    Logger.log('Calendar fallback error: ' + calErr);
+  }
+  return '';
 }
 
 function parseSlotDateTime(dateStr, timeStr) {
