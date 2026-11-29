@@ -6,6 +6,31 @@
 const SHEET_NAME = 'Registrations';
 const REMINDERS_SHEET = 'Reminders';
 
+function doGet(e) {
+  const dateStr = String((e && e.parameter && e.parameter.date) || '').trim();
+  if (!dateStr) return jsonOut({ ok: true, unavailable: [] });
+  return jsonOut({ ok: true, unavailable: getBookedTimesForDate(dateStr) });
+}
+
+function getBookedTimesForDate(dateStr) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+  const lastRow = sheet.getLastRow();
+  const booked = {};
+  const prefix = 'Interview: ' + dateStr + ' ';
+  if (lastRow > 1) {
+    const statuses = sheet.getRange(2, 3, lastRow - 1, 1).getValues();
+    for (let i = 0; i < statuses.length; i++) {
+      const s = String(statuses[i][0] || '').trim();
+      if (s.indexOf(prefix) === 0) {
+        const t = s.slice(prefix.length).trim();
+        if (t) booked[t] = true;
+      }
+    }
+  }
+  return Object.keys(booked);
+}
+
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
   return /^[=+\-@]/.test(s) ? "'" + s : s;
@@ -75,6 +100,11 @@ function handleInterviewBooking(data) {
 
   if (!email) {
     return jsonOut({ ok: false, error: 'Student email is missing.' });
+  }
+
+  const booked = getBookedTimesForDate(dateStr);
+  if (booked.indexOf(timeStr) !== -1) {
+    return jsonOut({ ok: false, error: 'This slot is already booked. Please choose another time.' });
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
