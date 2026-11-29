@@ -370,23 +370,27 @@
 }
 
 .terms-field {
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
-.terms-check {
-  display: flex;
-  align-items: flex-start;
+.form-field .terms-check {
+  display: inline-flex;
+  align-items: center;
   gap: 10px;
+  margin: 0;
   font-size: 14px;
-  line-height: 1.45;
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--ink);
   cursor: pointer;
 }
 
-.terms-check input[type='checkbox'] {
-  margin-top: 3px;
-  width: 17px;
-  height: 17px;
+.form-field .terms-check input[type='checkbox'] {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  margin: 0;
+  padding: 0;
   accent-color: var(--forest);
   flex-shrink: 0;
   cursor: pointer;
