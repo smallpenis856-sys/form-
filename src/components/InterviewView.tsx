@@ -57,9 +57,9 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   }, [])
 
   useEffect(() => {
-    if (!selectedDate) return
+    if (!selectedDate || !WEBHOOK_URL) return
     let active = true
-    fetch(`/api/availability?date=${encodeURIComponent(selectedDate)}`)
+    fetch(`${WEBHOOK_URL}?date=${encodeURIComponent(selectedDate)}`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         if (!active || !data) return
@@ -99,6 +99,7 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || `Booking failed (HTTP ${res.status}). Check Apps Script deployment.`)
       }
+      setUnavailable(prev => (prev.includes(selectedTime) ? prev : [...prev, selectedTime]))
       setModalOpen(false)
       setConfirmed(true)
     } catch (err) {

@@ -6,6 +6,31 @@
 const SHEET_NAME = 'Registrations';
 const REMINDERS_SHEET = 'Reminders';
 
+function doGet(e) {
+  const dateStr = String((e && e.parameter && e.parameter.date) || '').trim();
+  if (!dateStr) return jsonOut({ ok: true, unavailable: [] });
+  return jsonOut({ ok: true, unavailable: getBookedTimesForDate(dateStr) });
+}
+
+function getBookedTimesForDate(dateStr) {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME) || ss.getSheets()[0];
+  const lastRow = sheet.getLastRow();
+  const booked = {};
+  const prefix = 'Interview: ' + dateStr + ' ';
+  if (lastRow > 1) {
+    const statuses = sheet.getRange(2, 3, lastRow - 1, 1).getValues();
+    for (let i = 0; i < statuses.length; i++) {
+      const s = String(statuses[i][0] || '').trim();
+      if (s.indexOf(prefix) === 0) {
+        const t = s.slice(prefix.length).trim();
+        if (t) booked[t] = true;
+      }
+    }
+  }
+  return Object.keys(booked);
+}
+
 function safeCell(value) {
   const s = value === null || value === undefined ? '' : String(value);
   return /^[=+\-@]/.test(s) ? "'" + s : s;
@@ -75,6 +100,11 @@ function handleInterviewBooking(data) {
 
   if (!email) {
     return jsonOut({ ok: false, error: 'Student email is missing.' });
+  }
+
+  const booked = getBookedTimesForDate(dateStr);
+  if (booked.indexOf(timeStr) !== -1) {
+    return jsonOut({ ok: false, error: 'This slot is already booked. Please choose another time.' });
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
@@ -205,13 +235,10 @@ function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subj
           '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Candidate</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeName + '</td></tr>' +
           '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Date</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeDate + '</td></tr>' +
           '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
-          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Format</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">Online via Google Meet</td></tr>' +
-          (safeRef ? '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Reference</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeRef + '</td></tr>' : '') +
         '</table>' +
       '</div>' +
       (safeMeet
-        ? '<div style="margin-top:24px;"><a href="' + safeMeet + '" style="display:inline-block;background:#086b35;color:#ffffff;text-decoration:none;font-size:16px;font-weight:600;padding:14px 28px;border-radius:999px;">Join Google Meet</a></div>' +
-          '<p style="margin:12px 0 0;font-size:13px;color:#777b80;word-break:break-all;">Meeting link: <a href="' + safeMeet + '" style="color:#086b35;">' + safeMeet + '</a></p>'
+        ? '<div style="margin-top:28px;"><a href="' + safeMeet + '" style="display:inline-block;background:#086b35;color:#ffffff;text-decoration:none;font-size:17px;font-weight:600;padding:15px 28px;border-radius:999px;">Online Meeting Link</a></div>'
         : '') +
       '<div style="margin-top:56px;padding-top:20px;border-top:1px solid #e8ece9;color:#8a8f8b;font-size:13px;line-height:1.6;">' +
         '<p style="margin:0;">First Noble Step Private Limited</p>' +
