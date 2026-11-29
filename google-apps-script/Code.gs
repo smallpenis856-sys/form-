@@ -96,19 +96,19 @@ function handleInterviewBooking(data) {
   // 2. Create Google Calendar event with Google Meet (host-only alert, no invite email to student)
   const meetLink = createCalendarEventWithMeet(name, email, data.phone || '', data.reference || '', start);
 
-  // 3. Send immediate confirmation email to student via Gmail
-  MailApp.sendEmail({
-    to: email,
-    subject: 'Interview Confirmed — FIRST NOBLE STEP',
-    body:
-      'Dear ' + name + ',\n\n' +
-      'Your interview with FIRST NOBLE STEP has been confirmed.\n\n' +
-      'Date: ' + fullLabel + '\n' +
-      'Time: ' + timeStr + '\n' +
-      (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
-      'Reference: ' + (data.reference || '') + '\n\n' +
-      'Best regards,\nFIRST NOBLE STEP',
-  });
+  // 3. Send immediate HTML confirmation email to student via Gmail
+  sendInterviewEmail(
+    email,
+    name,
+    fullLabel,
+    timeStr,
+    meetLink,
+    data.reference || '',
+    'Your interview invitation from First Noble Step',
+    'Your interview invitation.',
+    'Your next step<br>starts here.',
+    'We are pleased to invite you to an interview with First Noble Step. We look forward to learning more about you, your interests, and your experience.'
+  );
 
   // 4. Queue 1-hour, 15-minute, and exact-time reminder emails
   if (start) {
@@ -157,15 +157,15 @@ function sendScheduledReminders() {
     const minsLeft = (startMs - now) / 60000;
 
     if (!sent60 && minsLeft <= 60 && minsLeft > 15) {
-      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your Interview is in 1 Hour — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP starts in 1 hour.');
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 1 hour — First Noble Step', 'Interview reminder · 1 hour left.', 'Starting in<br>one hour.', 'This is a reminder that your interview with First Noble Step starts in 1 hour. Please make sure your camera, microphone, and internet connection are ready.');
       rows[i][7] = 'YES';
       dirty = true;
     } else if (!sent15 && minsLeft <= 15 && minsLeft > 0) {
-      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your Interview is in 15 Minutes — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP starts in 15 minutes. Please get ready.');
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 15 minutes — First Noble Step', 'Interview reminder · 15 minutes left.', 'Almost time<br>to join.', 'Your interview with First Noble Step starts in 15 minutes. Please get ready and join on time using the button below.');
       rows[i][8] = 'YES';
       dirty = true;
     } else if (!sent0 && minsLeft <= 0 && minsLeft > -30) {
-      sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, 'Your Interview is Starting Now — FIRST NOBLE STEP', 'Your interview with FIRST NOBLE STEP is starting now. Please join using the link below.');
+      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Your interview is starting now — First Noble Step', 'Your interview is starting now.', 'We are ready<br>for you.', 'Your interview with First Noble Step is starting now. Please join the meeting right away using the button below.');
       rows[i][9] = 'YES';
       dirty = true;
     }
@@ -174,18 +174,64 @@ function sendScheduledReminders() {
   if (dirty) range.setValues(rows);
 }
 
-function sendReminderMail(email, name, fullLabel, timeStr, meetLink, ref, subject, intro) {
+function escapeHtml(s) {
+  return String(s || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subject, eyebrow, headlineHtml, intro) {
+  const safeName = escapeHtml(name);
+  const safeDate = escapeHtml(fullLabel);
+  const safeTime = escapeHtml(timeStr + ' (PKT)');
+  const safeRef = escapeHtml(ref || '');
+  const safeMeet = escapeHtml(meetLink || '');
+  const logoUrl = 'https://form-ebon-chi.vercel.app/images/fieldwork-mark.png';
+
+  const htmlBody =
+    '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;">' +
+    '<div style="max-width:640px;margin:0 auto;padding:32px 24px 56px;">' +
+      '<p style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1d1d1f;">' + escapeHtml(eyebrow) + '</p>' +
+      '<div style="margin-top:36px;"><img src="' + logoUrl + '" alt="First Noble Step" width="72" style="display:block;width:72px;height:auto;border:0;"></div>' +
+      '<h1 style="margin:28px 0 0;font-size:44px;line-height:1.06;font-weight:700;letter-spacing:-0.04em;color:#1d1d1f;">' + headlineHtml + '</h1>' +
+      '<div style="margin-top:24px;color:#777b80;font-size:17px;line-height:1.55;">' +
+        '<p style="margin:0 0 14px;">Hello ' + safeName + ',</p>' +
+        '<p style="margin:0;">' + escapeHtml(intro) + '</p>' +
+      '</div>' +
+      '<div style="margin:28px 0 24px;border-top:1px solid #e8ece9;">' +
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:15px;">' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Candidate</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeName + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Date</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeDate + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Format</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">Online via Google Meet</td></tr>' +
+          (safeRef ? '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Reference</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeRef + '</td></tr>' : '') +
+        '</table>' +
+      '</div>' +
+      (safeMeet
+        ? '<div style="margin-top:24px;"><a href="' + safeMeet + '" style="display:inline-block;background:#086b35;color:#ffffff;text-decoration:none;font-size:16px;font-weight:600;padding:14px 28px;border-radius:999px;">Join Google Meet</a></div>' +
+          '<p style="margin:12px 0 0;font-size:13px;color:#777b80;word-break:break-all;">Meeting link: <a href="' + safeMeet + '" style="color:#086b35;">' + safeMeet + '</a></p>'
+        : '') +
+      '<div style="margin-top:56px;padding-top:20px;border-top:1px solid #e8ece9;color:#8a8f8b;font-size:13px;line-height:1.6;">' +
+        '<p style="margin:0;">First Noble Step Private Limited</p>' +
+        '<p style="margin:4px 0 0;">129 CCA-3, Block-X, DHA Phase 7, Lahore, Pakistan</p>' +
+        '<p style="margin:4px 0 0;">support@firstnoblestep.com &middot; firstnoblestep.com</p>' +
+      '</div>' +
+    '</div></body></html>';
+
   MailApp.sendEmail({
     to: String(email).trim(),
     subject: subject,
     body:
-      'Dear ' + name + ',\n\n' +
+      'Hello ' + name + ',\n\n' +
       intro + '\n\n' +
       'Date: ' + fullLabel + '\n' +
-      'Time: ' + timeStr + '\n' +
+      'Time: ' + timeStr + ' (PKT)\n' +
       (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
-      'Reference: ' + (ref || '') + '\n\n' +
-      'Best regards,\nFIRST NOBLE STEP',
+      (ref ? 'Reference: ' + ref + '\n' : '') + '\n' +
+      'First Noble Step Private Limited',
+    htmlBody: htmlBody,
   });
 }
 
