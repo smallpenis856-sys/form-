@@ -6,8 +6,7 @@
   color: #16241b;
 }
 .page-width { width: min(1192px, calc(100% - 96px)); margin-inline: auto; }
-.site-header { background: #0b3b24; color: #fff; text-align: center; padding: 28px 16px 26px; border-bottom: 0; }
-.site-header-title { margin: 0; font-size: clamp(24px, 4vw, 32px); font-weight: 700; letter-spacing: -0.02em; color: #fff; }
+.site-header { border-bottom: 1px solid #e2ddd2; background: #fff; }
 .header-inner { min-height: 72px; display: flex; align-items: center; justify-content: center; gap: 24px; }
 .brand-group, .wordmark, .header-actions, .archive-button, .desk-status { display: flex; align-items: center; }
 .brand-group { gap: 20px; }
