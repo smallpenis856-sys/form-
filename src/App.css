@@ -326,7 +326,7 @@
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
 
-.whatsapp-float {
+.instagram-float {
   position: fixed;
   right: 20px;
   bottom: 20px;
@@ -336,28 +336,28 @@
   gap: 8px;
   padding: 12px 18px;
   border-radius: 999px;
-  background: #25d366;
+  background: linear-gradient(135deg, #f58529 0%, #dd2a7b 50%, #8134af 100%);
   color: #ffffff;
   text-decoration: none;
   font-weight: 600;
   font-size: 14px;
-  box-shadow: 0 8px 24px rgba(37, 211, 102, 0.35);
-  transition: transform 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  box-shadow: 0 8px 24px rgba(221, 42, 123, 0.35);
+  transition: transform 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
 }
 
-.whatsapp-float:hover {
-  background: #1ebe5d;
+.instagram-float:hover {
+  filter: brightness(1.06);
   transform: translateY(-2px);
-  box-shadow: 0 12px 28px rgba(37, 211, 102, 0.45);
+  box-shadow: 0 12px 28px rgba(221, 42, 123, 0.45);
 }
 
 @media (max-width: 600px) {
-  .whatsapp-float {
+  .instagram-float {
     right: 14px;
     bottom: 14px;
     padding: 12px;
   }
-  .whatsapp-float-label {
+  .instagram-float-label {
     display: none;
   }
 }
