@@ -463,3 +463,9 @@
   color: var(--muted);
   flex-shrink: 0;
 }
+
+.fns-spam-guide svg {
+  margin: 0 !important;
+  display: block;
+  flex-shrink: 0;
+}
