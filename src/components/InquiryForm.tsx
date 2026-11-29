@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
-import { ArrowLeft, ArrowRight, Check, Landmark, Mail, Send, UserRound } from 'lucide-react'
+import { ArrowLeft, ArrowRight, Check, Landmark, Mail, MapPin, Send, UserRound } from 'lucide-react'
 import { academicLevelOptions, degreePrograms, emptyForm, institutionCategories, saveInquiry, validate } from '../lib/inquiries'
 import type { FieldErrors, FieldName, FormValues, Inquiry, InstitutionCategory, TextField } from '../lib/inquiries'
 import { syncInquiryToSheet } from '../lib/sheets'
@@ -57,6 +57,8 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
   const [values, setValues] = useState<FormValues>({ ...emptyForm })
   const [savedInquiry, setSavedInquiry] = useState<Inquiry | null>(null)
   const [errors, setErrors] = useState<FieldErrors>({})
+  const [agreedTerms, setAgreedTerms] = useState(false)
+  const [termsError, setTermsError] = useState('')
   const [storageError, setStorageError] = useState('')
   const [saving, setSaving] = useState(false)
   const formRef = useRef<HTMLFormElement>(null)
@@ -116,9 +118,18 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
     if (busy.current) return
     const nextErrors = validate(values, { requireCategory: false })
     setErrors(nextErrors)
+    if (!agreedTerms) {
+      setTermsError('Please agree to the Terms and Conditions to continue.')
+    } else {
+      setTermsError('')
+    }
     if (Object.keys(nextErrors).length) {
       const first = Object.keys(nextErrors)[0]
       formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus()
+      return
+    }
+    if (!agreedTerms) {
+      formRef.current?.querySelector<HTMLElement>('[name="agreedTerms"]')?.focus()
       return
     }
     try {
@@ -242,6 +253,15 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
             </div>
             <FieldError name="phone" errors={errors} />
           </div>
+          <div className="form-field">
+            <FieldLabel name="address">Complete address (for letter dispatch)</FieldLabel>
+            <div className={`input-wrap ${errors.address ? 'has-error' : ''}`}>
+              <MapPin size={18} strokeWidth={1.55} />
+              <input {...fieldProps('address')} type="text" autoComplete="street-address" maxLength={240} placeholder="House/Street, Block/Sector, City" onChange={event => update('address', event.target.value)} />
+            </div>
+            <p className="field-hint">For official letter dispatch — if you are selected, your official letter from First Noble Step will be sent to this address.</p>
+            <FieldError name="address" errors={errors} />
+          </div>
           <div className={level.kind === 'none' ? 'academic-row academic-row-single' : 'academic-row'}>
             <div className="form-field">
               <FieldLabel name="degree">Degree program</FieldLabel>
@@ -278,6 +298,23 @@ export function InquiryForm({ onSaved, onGenerated }: { onSaved: () => void; onG
                 <FieldError name="semester" errors={errors} />
               </div>
             )}
+          </div>
+          <div className="form-field terms-field">
+            <label className="terms-check">
+              <input
+                type="checkbox"
+                name="agreedTerms"
+                checked={agreedTerms}
+                aria-invalid={Boolean(termsError)}
+                aria-describedby={termsError ? 'terms-error' : undefined}
+                onChange={event => {
+                  setAgreedTerms(event.target.checked)
+                  if (event.target.checked) setTermsError('')
+                }}
+              />
+              <span>I agree to the Terms and Conditions. <span className="required-star" aria-hidden="true">*</span></span>
+            </label>
+            {termsError && <p id="terms-error" className="field-error">{termsError}</p>}
           </div>
         </fieldset>
         {storageError && <div className="storage-error" role="alert">{storageError}</div>}
