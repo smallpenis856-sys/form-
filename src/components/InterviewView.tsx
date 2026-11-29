@@ -46,10 +46,12 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const [selectedDate, setSelectedDate] = useState<string>(days[0]?.iso ?? '')
   const [selectedTime, setSelectedTime] = useState<string>('')
   const [modalOpen, setModalOpen] = useState(false)
-  const [unavailable, setUnavailable] = useState<string[]>([])
+  const [slotsByDate, setSlotsByDate] = useState<Record<string, string[]>>({})
+  const [loadingSlots, setLoadingSlots] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [confirmed, setConfirmed] = useState(false)
   const [error, setError] = useState('')
+  const unavailable = slotsByDate[selectedDate] ?? []
 
   useEffect(() => {
     headingRef.current?.focus({ preventScroll: true })
@@ -57,20 +59,45 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   }, [])
 
   useEffect(() => {
-    if (!selectedDate || !WEBHOOK_URL) return
+    if (!selectedDate || !WEBHOOK_URL) {
+      setLoadingSlots(false)
+      return
+    }
     let active = true
+    const hasCached = selectedDate in slotsByDate
+    if (!hasCached) setLoadingSlots(true)
+
     fetch(`${WEBHOOK_URL}?date=${encodeURIComponent(selectedDate)}`)
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
-        if (!active || !data) return
-        if (Array.isArray(data.unavailable)) setUnavailable(data.unavailable)
-        else setUnavailable([])
+        if (!active) return
+        const list = data && Array.isArray(data.unavailable) ? data.unavailable : []
+        setSlotsByDate(prev => ({ ...prev, [selectedDate]: list }))
       })
       .catch(() => {
-        if (active) setUnavailable([])
+        if (!active) return
+        setSlotsByDate(prev => (selectedDate in prev ? prev : { ...prev, [selectedDate]: [] }))
       })
+      .finally(() => {
+        if (active) setLoadingSlots(false)
+      })
+
     return () => { active = false }
   }, [selectedDate])
+
+  useEffect(() => {
+    if (!WEBHOOK_URL) return
+    const idx = days.findIndex(d => d.iso === selectedDate)
+    const nextDay = idx >= 0 ? days[idx + 1] : undefined
+    if (!nextDay || nextDay.iso in slotsByDate) return
+    fetch(`${WEBHOOK_URL}?date=${encodeURIComponent(nextDay.iso)}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(data => {
+        if (!data || !Array.isArray(data.unavailable)) return
+        setSlotsByDate(prev => ({ ...prev, [nextDay.iso]: data.unavailable }))
+      })
+      .catch(() => {})
+  }, [selectedDate, days])
 
   async function handleConfirm() {
     if (!selectedDate || !selectedTime || submitting) return
@@ -99,7 +126,10 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || `Booking failed (HTTP ${res.status}). Check Apps Script deployment.`)
       }
-      setUnavailable(prev => (prev.includes(selectedTime) ? prev : [...prev, selectedTime]))
+      setSlotsByDate(prev => {
+        const cur = prev[selectedDate] ?? []
+        return cur.includes(selectedTime) ? prev : { ...prev, [selectedDate]: [...cur, selectedTime] }
+      })
       setModalOpen(false)
       setConfirmed(true)
     } catch (err) {
@@ -151,24 +181,28 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
               ))}
             </div>
 
-            <div className="fns-slots-grid" role="radiogroup" aria-label="Select interview time">
-              {TIME_SLOTS.map(slot => {
-                const isBooked = unavailable.includes(slot)
-                return (
-                  <button
-                    key={slot}
-                    type="button"
-                    role="radio"
-                    aria-checked={selectedTime === slot}
-                    disabled={isBooked}
-                    className={`fns-slot-btn ${selectedTime === slot ? 'is-active' : ''} ${isBooked ? 'is-booked' : ''}`}
-                    onClick={() => { setSelectedTime(slot); setError(''); setModalOpen(true) }}
-                  >
-                    <span>{slot}</span>
-                    {isBooked && <small>Booked</small>}
-                  </button>
-                )
-              })}
+            <div className="fns-slots-grid" role="radiogroup" aria-label="Select interview time" aria-busy={loadingSlots}>
+              {loadingSlots
+                ? TIME_SLOTS.map(slot => (
+                    <div key={slot} className="fns-slot-skeleton" aria-hidden="true" />
+                  ))
+                : TIME_SLOTS.map(slot => {
+                    const isBooked = unavailable.includes(slot)
+                    return (
+                      <button
+                        key={slot}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedTime === slot}
+                        disabled={isBooked}
+                        className={`fns-slot-btn ${selectedTime === slot ? 'is-active' : ''} ${isBooked ? 'is-booked' : ''}`}
+                        onClick={() => { setSelectedTime(slot); setError(''); setModalOpen(true) }}
+                      >
+                        <span>{slot}</span>
+                        {isBooked && <small>Booked</small>}
+                      </button>
+                    )
+                  })}
             </div>
           </>
         )}
