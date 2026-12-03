@@ -1,8 +1,3 @@
-// Paste this into Extensions -> Apps Script of the Google Sheet:
-// "FIRST NOBLE STEP — Student Registrations" (tab: Registrations)
-// Then Deploy -> New deployment -> Web app (Execute as: Me, Who has access: Anyone)
-// and set the Web App URL as VITE_GOOGLE_SHEETS_WEBHOOK_URL.
-
 const SHEET_NAME = 'Registrations';
 const REMINDERS_SHEET = 'Reminders';
 
@@ -108,6 +103,7 @@ function handleInterviewBooking(data) {
   }
 
   const start = parseSlotDateTime(dateStr, timeStr);
+  const shortDate = formatShortDate(start, fullLabel);
 
   // 1. Update status in Google Sheet if reference exists
   const ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -130,25 +126,26 @@ function handleInterviewBooking(data) {
   sendInterviewEmail(
     email,
     name,
-    fullLabel,
+    shortDate,
     timeStr,
     meetLink,
     data.reference || '',
-    'Your interview invitation from First Noble Step',
+    'Your interview invitation — ' + shortDate + ' · ' + timeStr + ' | First Noble Step',
     'Your interview invitation.',
     'Your next step<br>starts here.',
-    'We are pleased to invite you to an interview with First Noble Step. We look forward to learning more about you, your interests, and your experience.'
+    'We are pleased to invite you to an interview with First Noble Step. We look forward to learning more about you, your interests, and your experience.',
+    'full'
   );
 
   // 4. Queue 1-hour, 15-minute, and exact-time reminder emails
   if (start) {
-    queueReminders(ss, data.reference || '', name, email, start, fullLabel, timeStr, meetLink);
+    queueReminders(ss, data.reference || '', name, email, start, shortDate, timeStr, meetLink);
   }
 
   return jsonOut({ ok: true, action: 'interview_booked', meetLink: meetLink });
 }
 
-function queueReminders(ss, reference, name, email, start, fullLabel, timeStr, meetLink) {
+function queueReminders(ss, reference, name, email, start, shortDate, timeStr, meetLink) {
   let rSheet = ss.getSheetByName(REMINDERS_SHEET);
   if (!rSheet) {
     rSheet = ss.insertSheet(REMINDERS_SHEET);
@@ -159,7 +156,7 @@ function queueReminders(ss, reference, name, email, start, fullLabel, timeStr, m
     safeCell(name),
     safeCell(email),
     start.toISOString(),
-    safeCell(fullLabel),
+    safeCell(shortDate),
     safeCell(timeStr),
     safeCell(meetLink),
     '',
@@ -168,7 +165,6 @@ function queueReminders(ss, reference, name, email, start, fullLabel, timeStr, m
   ]);
 }
 
-// Set a 1-minute Time-driven trigger in Apps Script -> Triggers (clock icon) -> Add Trigger -> sendScheduledReminders
 function sendScheduledReminders() {
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const rSheet = ss.getSheetByName(REMINDERS_SHEET);
@@ -180,22 +176,43 @@ function sendScheduledReminders() {
   let dirty = false;
 
   for (let i = 0; i < rows.length; i++) {
-    const [ref, name, email, startIso, fullLabel, timeStr, meetLink, sent60, sent15, sent0] = rows[i];
+    const [ref, name, email, startIso, dateLabel, timeStr, meetLink, sent60, sent15, sent0] = rows[i];
     if (!email || !startIso || (sent60 && sent15 && sent0)) continue;
     const startMs = new Date(startIso).getTime();
     if (isNaN(startMs)) continue;
     const minsLeft = (startMs - now) / 60000;
 
     if (!sent60 && minsLeft <= 60 && minsLeft > 15) {
-      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 1 hour — First Noble Step', 'Interview reminder · 1 hour left.', 'Starting in<br>one hour.', 'This is a reminder that your interview with First Noble Step starts in 1 hour. Please make sure your camera, microphone, and internet connection are ready.');
+      sendInterviewEmail(
+        email, name, dateLabel, timeStr, meetLink, ref,
+        'Reminder: Your interview starts in 1 hour — First Noble Step',
+        'Interview reminder · 1 hour left.',
+        'Starting in<br>one hour.',
+        'This is a reminder that your interview with First Noble Step starts in 1 hour. Please make sure your camera, microphone, and internet connection are ready.',
+        'time_only'
+      );
       rows[i][7] = 'YES';
       dirty = true;
     } else if (!sent15 && minsLeft <= 15 && minsLeft > 0) {
-      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Reminder: Your interview starts in 15 minutes — First Noble Step', 'Interview reminder · 15 minutes left.', 'Almost time<br>to join.', 'Your interview with First Noble Step starts in 15 minutes. Please get ready and join on time using the button below.');
+      sendInterviewEmail(
+        email, name, dateLabel, timeStr, meetLink, ref,
+        'Reminder: Your interview starts in 15 minutes — First Noble Step',
+        'Interview reminder · 15 minutes left.',
+        'Almost time<br>to join.',
+        'Your interview with First Noble Step starts in 15 minutes. Please get ready and join on time using the button below.',
+        'link_only'
+      );
       rows[i][8] = 'YES';
       dirty = true;
     } else if (!sent0 && minsLeft <= 0 && minsLeft > -30) {
-      sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, 'Your interview is starting now — First Noble Step', 'Your interview is starting now.', 'We are ready<br>for you.', 'Your interview with First Noble Step is starting now. Please join the meeting right away using the button below.');
+      sendInterviewEmail(
+        email, name, dateLabel, timeStr, meetLink, ref,
+        'Your interview is starting now — First Noble Step',
+        'Your interview is starting now.',
+        'We are ready<br>for you.',
+        'Your interview with First Noble Step is starting now. Please join the meeting right away using the button below.',
+        'link_only'
+      );
       rows[i][9] = 'YES';
       dirty = true;
     }
@@ -212,13 +229,38 @@ function escapeHtml(s) {
     .replace(/"/g, '&quot;');
 }
 
-function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subject, eyebrow, headlineHtml, intro) {
+function formatShortDate(start, fallback) {
+  if (!start || isNaN(start.getTime())) return String(fallback || '');
+  const tz = Session.getScriptTimeZone() || 'Asia/Karachi';
+  return Utilities.formatDate(start, tz, 'EEE, d MMM');
+}
+
+function sendInterviewEmail(email, name, dateLabel, timeStr, meetLink, ref, subject, eyebrow, headlineHtml, intro, detailMode) {
+  const mode = detailMode || 'full';
   const safeName = escapeHtml(name);
-  const safeDate = escapeHtml(fullLabel);
-  const safeTime = escapeHtml(timeStr + ' (PKT)');
-  const safeRef = escapeHtml(ref || '');
+  const safeDate = escapeHtml(dateLabel);
+  const safeTime = escapeHtml(timeStr);
   const safeMeet = escapeHtml(meetLink || '');
   const logoUrl = 'https://form-ebon-chi.vercel.app/images/fieldwork-mark.png';
+
+  let detailsHtml = '';
+  if (mode === 'full') {
+    detailsHtml =
+      '<div style="margin:28px 0 24px;border-top:1px solid #e8ece9;">' +
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:15px;">' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Candidate</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeName + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Date</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeDate + '</td></tr>' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
+        '</table>' +
+      '</div>';
+  } else if (mode === 'time_only') {
+    detailsHtml =
+      '<div style="margin:28px 0 24px;border-top:1px solid #e8ece9;">' +
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:15px;">' +
+          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
+        '</table>' +
+      '</div>';
+  }
 
   const htmlBody =
     '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;">' +
@@ -230,13 +272,7 @@ function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subj
         '<p style="margin:0 0 14px;">Hello ' + safeName + ',</p>' +
         '<p style="margin:0;">' + escapeHtml(intro) + '</p>' +
       '</div>' +
-      '<div style="margin:28px 0 24px;border-top:1px solid #e8ece9;">' +
-        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;font-size:15px;">' +
-          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Candidate</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeName + '</td></tr>' +
-          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Date</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeDate + '</td></tr>' +
-          '<tr><td style="padding:12px 0;border-bottom:1px solid #e8ece9;color:#777b80;">Time</td><td style="padding:12px 0;border-bottom:1px solid #e8ece9;text-align:right;font-weight:600;color:#1d1d1f;">' + safeTime + '</td></tr>' +
-        '</table>' +
-      '</div>' +
+      detailsHtml +
       (safeMeet
         ? '<div style="margin-top:28px;"><a href="' + safeMeet + '" style="display:inline-block;background:#086b35;color:#ffffff;text-decoration:none;font-size:17px;font-weight:600;padding:15px 28px;border-radius:999px;">Online Meeting Link</a></div>'
         : '') +
@@ -248,16 +284,21 @@ function sendInterviewEmail(email, name, fullLabel, timeStr, meetLink, ref, subj
       '<div style="display:none;max-height:0;overflow:hidden;opacity:0;font-size:1px;line-height:1px;color:#ffffff;">' + escapeHtml(ref || '') + ' ' + Date.now() + '</div>' +
     '</div></body></html>';
 
+  const plainDetails =
+    mode === 'full'
+      ? 'Date: ' + dateLabel + '\nTime: ' + timeStr + '\n'
+      : mode === 'time_only'
+        ? 'Time: ' + timeStr + '\n'
+        : '';
+
   MailApp.sendEmail({
     to: String(email).trim(),
     subject: subject,
     body:
       'Hello ' + name + ',\n\n' +
       intro + '\n\n' +
-      'Date: ' + fullLabel + '\n' +
-      'Time: ' + timeStr + ' (PKT)\n' +
-      (meetLink ? 'Google Meet Link: ' + meetLink + '\n' : '') +
-      (ref ? 'Reference: ' + ref + '\n' : '') + '\n' +
+      plainDetails +
+      (meetLink ? 'Online Meeting Link: ' + meetLink + '\n' : '') + '\n' +
       'First Noble Step Private Limited',
     htmlBody: htmlBody,
   });
@@ -273,7 +314,6 @@ function createCalendarEventWithMeet(name, email, phone, reference, start) {
     '\nPhone: ' + phone +
     '\nRef: ' + reference;
 
-  // Uses Apps Script Advanced Service: Services (+) -> Google Calendar API
   const ev = Calendar.Events.insert(
     {
       summary: 'Interview — ' + name + ' (FIRST NOBLE STEP)',
