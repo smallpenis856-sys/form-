@@ -266,8 +266,8 @@ function sendInterviewEmail(email, name, dateLabel, timeStr, meetLink, ref, subj
     '<!DOCTYPE html><html lang="en"><body style="margin:0;padding:0;background:#ffffff;color:#1d1d1f;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Arial,sans-serif;">' +
     '<div style="max-width:640px;margin:0 auto;padding:32px 24px 56px;">' +
       '<p style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.02em;color:#1d1d1f;">' + escapeHtml(eyebrow) + '</p>' +
-      '<div style="margin-top:36px;"><img src="' + logoUrl + '" alt="First Noble Step" width="72" style="display:block;width:72px;height:auto;border:0;"></div>' +
-      '<h1 style="margin:28px 0 0;font-size:44px;line-height:1.06;font-weight:700;letter-spacing:-0.04em;color:#1d1d1f;">' + headlineHtml + '</h1>' +
+      '<div style="margin-top:24px;"><img src="' + logoUrl + '" alt="First Noble Step" width="44" style="display:block;width:44px;height:auto;border:0;"></div>' +
+      '<h1 style="margin:20px 0 0;font-size:38px;line-height:1.08;font-weight:700;letter-spacing:-0.035em;color:#1d1d1f;">' + headlineHtml + '</h1>' +
       '<div style="margin-top:24px;color:#777b80;font-size:17px;line-height:1.55;">' +
         '<p style="margin:0 0 14px;">Hello ' + safeName + ',</p>' +
         '<p style="margin:0;">' + escapeHtml(intro) + '</p>' +
