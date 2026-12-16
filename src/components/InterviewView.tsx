@@ -194,10 +194,10 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
 
             <div className="fns-slots-grid" role="radiogroup" aria-label="Select interview time" aria-busy={loadingSlots}>
               {loadingSlots
-                ? TIME_SLOTS.map(slot => (
+                ? visibleSlots.map(slot => (
                     <div key={slot} className="fns-slot-skeleton" aria-hidden="true" />
                   ))
-                : TIME_SLOTS.map(slot => {
+                : visibleSlots.map(slot => {
                     const isBooked = unavailable.includes(slot)
                     return (
                       <button
