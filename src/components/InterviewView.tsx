@@ -12,27 +12,37 @@ const TIME_SLOTS = [
   '4:00 PM', '4:20 PM', '4:40 PM',
 ]
 
+const SATURDAY_SLOTS = [
+  '12:00 PM', '12:20 PM', '12:40 PM',
+  '1:00 PM', '1:20 PM', '1:40 PM',
+  '2:00 PM', '2:20 PM', '2:40 PM',
+  '3:00 PM', '3:20 PM', '3:40 PM',
+  '4:00 PM',
+]
+
 type DayOption = {
   iso: string
   dayName: string
   dayNum: string
   monthName: string
   fullLabel: string
+  isSaturday: boolean
 }
 
-function getUpcomingWeekdays(count = 5): DayOption[] {
+function getUpcomingInterviewDays(count = 5): DayOption[] {
   const days: DayOption[] = []
   const cursor = new Date()
   cursor.setDate(cursor.getDate() + 1)
   while (days.length < count) {
     const dow = cursor.getDay()
-    if (dow !== 0 && dow !== 6) {
+    if (dow !== 0) {
       days.push({
         iso: cursor.toISOString().slice(0, 10),
         dayName: cursor.toLocaleDateString('en-US', { weekday: 'short' }).toUpperCase(),
         dayNum: String(cursor.getDate()),
         monthName: cursor.toLocaleDateString('en-US', { month: 'short' }),
         fullLabel: cursor.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+        isSaturday: dow === 6,
       })
     }
     cursor.setDate(cursor.getDate() + 1)
@@ -42,7 +52,7 @@ function getUpcomingWeekdays(count = 5): DayOption[] {
 
 export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
-  const days = useMemo(() => getUpcomingWeekdays(5), [])
+  const days = useMemo(() => getUpcomingInterviewDays(5), [])
   const [selectedDate, setSelectedDate] = useState<string>(days[0]?.iso ?? '')
   const [selectedTime, setSelectedTime] = useState<string>('')
   const [modalOpen, setModalOpen] = useState(false)
@@ -140,6 +150,7 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
   }
 
   const activeDay = days.find(d => d.iso === selectedDate)
+  const visibleSlots = activeDay?.isSaturday ? SATURDAY_SLOTS : TIME_SLOTS
 
   return (
     <section className="fns-interview-page" id="interview-view" aria-labelledby="interview-title">
