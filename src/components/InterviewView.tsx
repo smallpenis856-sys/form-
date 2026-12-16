@@ -20,12 +20,19 @@ const SATURDAY_SLOTS = [
   '4:00 PM',
 ]
 
+// Starting from next week (Mon 2026-12-21), block 1:00 PM – 2:30 PM on all Fridays for Jummah
+const JUMMAH_OFF_START_ISO = '2026-12-21'
+const JUMMAH_OFF_SLOTS = new Set([
+  '1:00 PM', '1:20 PM', '1:40 PM', '2:00 PM', '2:20 PM',
+])
+
 type DayOption = {
   iso: string
   dayName: string
   dayNum: string
   monthName: string
   fullLabel: string
+  isFriday: boolean
   isSaturday: boolean
 }
 
@@ -42,6 +49,7 @@ function getUpcomingInterviewDays(count = 5): DayOption[] {
         dayNum: String(cursor.getDate()),
         monthName: cursor.toLocaleDateString('en-US', { month: 'short' }),
         fullLabel: cursor.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }),
+        isFriday: dow === 5,
         isSaturday: dow === 6,
       })
     }
@@ -209,18 +217,25 @@ export function InterviewView({ inquiry }: { inquiry: Inquiry }) {
                     <div key={slot} className="fns-slot-skeleton" aria-hidden="true" />
                   ))
                 : visibleSlots.map(slot => {
-                    const isBooked = unavailable.includes(slot)
+                    const isJummahOff = Boolean(
+                      activeDay?.isFriday &&
+                      activeDay.iso >= JUMMAH_OFF_START_ISO &&
+                      JUMMAH_OFF_SLOTS.has(slot)
+                    )
+                    const isBooked = !isJummahOff && unavailable.includes(slot)
+                    const isDisabled = isJummahOff || isBooked
                     return (
                       <button
                         key={slot}
                         type="button"
                         role="radio"
                         aria-checked={selectedTime === slot}
-                        disabled={isBooked}
-                        className={`fns-slot-btn ${selectedTime === slot ? 'is-active' : ''} ${isBooked ? 'is-booked' : ''}`}
+                        disabled={isDisabled}
+                        className={`fns-slot-btn ${selectedTime === slot ? 'is-active' : ''} ${isDisabled ? 'is-booked' : ''} ${isJummahOff ? 'is-jummah-off' : ''}`}
                         onClick={() => { setSelectedTime(slot); setError(''); setModalOpen(true) }}
                       >
                         <span>{slot}</span>
+                        {isJummahOff && <small>Jummah Off</small>}
                         {isBooked && <small>Booked</small>}
                       </button>
                     )
