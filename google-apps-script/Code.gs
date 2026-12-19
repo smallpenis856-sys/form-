@@ -18,7 +18,8 @@ const CONFIG = {
     RUN_LOGS: 'RunLogs',
   },
 
-  // Scheduling rules (Asia/Karachi)
+  // Scheduling rules (strictly Asia/Karachi PKT, UTC+5)
+  ALLOWED_DAYS: [1, 2, 3, 4, 5, 6], // 1=Mon ... 6=Sat (Sunday=0 is strictly blocked)
   SLOT_DURATION_MINUTES: 20,
   UPCOMING_DAYS_COUNT: 5,
   MAX_RESCHEDULES: 2,
@@ -36,9 +37,13 @@ const CONFIG = {
     '3:00 PM', '3:20 PM', '3:40 PM',
     '4:00 PM',
   ],
-  // Starting Mon 2026-12-21, Fridays 1:00 PM – 2:30 PM are blocked for Jummah
-  JUMMAH_OFF_START_ISO: '2026-12-21',
-  JUMMAH_OFF_SLOTS: ['1:00 PM', '1:20 PM', '1:40 PM', '2:00 PM', '2:20 PM'],
+  // Friday Jummah blackout: 13:00–14:30 PKT (1:00 PM – 2:30 PM), starting Mon 2026-12-21
+  JUMMAH_BLACKOUT: {
+    DAY: 5, // Friday
+    START_MIN: 13 * 60,      // 13:00 PKT
+    END_MIN: 14 * 60 + 30,   // 14:30 PKT
+    START_ISO: '2026-12-21',
+  },
 
   // Reliability & alerting
   LOCK_TIMEOUT_MS: 20000,
@@ -154,6 +159,10 @@ function handleInterviewBooking(data) {
 
   if (!email) {
     return jsonOut({ ok: false, error: 'Student email is missing.' });
+  }
+
+  if (isSlotBlockedBySchedule(dateStr, timeStr)) {
+    return jsonOut({ ok: false, error: 'Interviews are only available Monday to Saturday (excluding Friday 1:00 PM – 2:30 PM PKT). Please choose another slot.' });
   }
 
   const booked = getBookedTimesForDate(dateStr);
@@ -566,20 +575,21 @@ function findReminderByRefAndToken(ref, token) {
 
 function buildUpcomingSlotsForReschedule() {
   const days = [];
-  const cursor = new Date();
-  cursor.setDate(cursor.getDate() + 1);
+  // Anchor to noon PKT today, then step +1 day at a time so there is zero UTC midnight drift
+  const todayPktIso = Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'yyyy-MM-dd');
+  let cursorMs = new Date(todayPktIso + 'T12:00:00+05:00').getTime() + 24 * 60 * 60 * 1000;
 
   while (days.length < CONFIG.UPCOMING_DAYS_COUNT) {
-    const dow = cursor.getDay(); // 0 = Sun, 5 = Fri, 6 = Sat
-    if (dow !== 0) {
+    const cursor = new Date(cursorMs);
+    const dow = getPktDayOfWeek(cursor); // 0=Sun, 1=Mon ... 6=Sat strictly in Asia/Karachi
+    if (CONFIG.ALLOWED_DAYS.indexOf(dow) !== -1) {
       const iso = Utilities.formatDate(cursor, CONFIG.TIMEZONE, 'yyyy-MM-dd');
-      const isFriday = dow === 5;
       const isSaturday = dow === 6;
       const baseSlots = isSaturday ? CONFIG.SATURDAY_SLOTS : CONFIG.WEEKDAY_SLOTS;
       const booked = getBookedTimesForDate(iso);
 
       const slots = baseSlots.map(function (slot) {
-        const isJummahOff = isFriday && iso >= CONFIG.JUMMAH_OFF_START_ISO && CONFIG.JUMMAH_OFF_SLOTS.indexOf(slot) !== -1;
+        const isJummahOff = isJummahBlackout(iso, slot);
         const isBooked = !isJummahOff && booked.indexOf(slot) !== -1;
         return {
           time: slot,
@@ -597,22 +607,131 @@ function buildUpcomingSlotsForReschedule() {
         slots: slots,
       });
     }
-    cursor.setDate(cursor.getDate() + 1);
+    cursorMs += 24 * 60 * 60 * 1000;
   }
   return days;
+}
+
+function getPktDayOfWeek(dateObj) {
+  // 'u' returns ISO day of week in Asia/Karachi: '1'=Mon ... '6'=Sat, '7'=Sun
+  const isoDow = parseInt(Utilities.formatDate(dateObj, CONFIG.TIMEZONE, 'u'), 10);
+  return isoDow === 7 ? 0 : isoDow;
+}
+
+function getPktMinutesOfDay(dateObj) {
+  const h = parseInt(Utilities.formatDate(dateObj, CONFIG.TIMEZONE, 'H'), 10);
+  const m = parseInt(Utilities.formatDate(dateObj, CONFIG.TIMEZONE, 'm'), 10);
+  return h * 60 + m;
+}
+
+function isJummahBlackout(dateIso, timeStr) {
+  const start = parseSlotDateTime(dateIso, timeStr);
+  if (!start) return false;
+  const dow = getPktDayOfWeek(start);
+  if (dow !== CONFIG.JUMMAH_BLACKOUT.DAY) return false;
+  if (CONFIG.JUMMAH_BLACKOUT.START_ISO && dateIso < CONFIG.JUMMAH_BLACKOUT.START_ISO) return false;
+  const mins = getPktMinutesOfDay(start);
+  return mins >= CONFIG.JUMMAH_BLACKOUT.START_MIN && mins < CONFIG.JUMMAH_BLACKOUT.END_MIN;
 }
 
 function isSlotBlockedBySchedule(dateIso, timeStr) {
   const start = parseSlotDateTime(dateIso, timeStr);
   if (!start) return true;
-  const dow = start.getDay();
-  if (dow === 0) return true; // Sunday closed
+  const dow = getPktDayOfWeek(start);
+  if (CONFIG.ALLOWED_DAYS.indexOf(dow) === -1) return true; // Sunday (0) strictly blocked
   const allowed = dow === 6 ? CONFIG.SATURDAY_SLOTS : CONFIG.WEEKDAY_SLOTS;
   if (allowed.indexOf(timeStr) === -1) return true;
-  if (dow === 5 && dateIso >= CONFIG.JUMMAH_OFF_START_ISO && CONFIG.JUMMAH_OFF_SLOTS.indexOf(timeStr) !== -1) {
-    return true; // Friday Jummah Off
-  }
+  if (isJummahBlackout(dateIso, timeStr)) return true; // Friday 13:00–14:30 PKT blocked
   return false;
+}
+
+/**
+ * Safe helper to find any upcoming Sunday interviews in Reminders.
+ * Run with no arguments (default sendEmails = false) for a read-only dry run.
+ * Call findSundayInterviews(true) only when you are ready to email those candidates a one-click reschedule link.
+ */
+function findSundayInterviews(sendEmails) {
+  const shouldSend = sendEmails === true;
+  const startedAt = Date.now();
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const rSheet = ensureRemindersSchema(ss);
+  const lastRow = rSheet.getLastRow();
+  if (lastRow < 2) {
+    Logger.log('No rows in Reminders.');
+    return [];
+  }
+
+  const numRows = lastRow - 1;
+  const rawValues = rSheet.getRange(2, 1, numRows, REMINDERS_HEADERS.length).getValues();
+  const displayValues = rSheet.getRange(2, 1, numRows, REMINDERS_HEADERS.length).getDisplayValues();
+  const now = Date.now();
+  const matches = [];
+
+  for (let i = 0; i < numRows; i++) {
+    const rowNum = i + 2;
+    const ref = String(displayValues[i][0] || '').trim();
+    const name = String(displayValues[i][1] || '').trim();
+    const email = String(displayValues[i][2] || '').trim();
+    const startIso = String(displayValues[i][3] || rawValues[i][3] || '').trim();
+    const meetLink = String(displayValues[i][6] || '').trim();
+    let token = String(displayValues[i][10] || '').trim();
+
+    if (!startIso) continue;
+    const startDate = new Date(startIso);
+    if (isNaN(startDate.getTime()) || startDate.getTime() < now) continue;
+
+    if (getPktDayOfWeek(startDate) === 0) {
+      const cleanDate = formatShortDate(startDate, displayValues[i][4]);
+      const cleanTime = formatTimePKT(rawValues[i][5], displayValues[i][5], startDate);
+
+      if (shouldSend && !token) {
+        token = Utilities.getUuid();
+        rSheet.getRange(rowNum, 11).setValue(token);
+      }
+
+      const rescheduleUrl = token ? buildRescheduleUrl(ref, token) : '';
+      let emailSent = false;
+
+      if (shouldSend && email && rescheduleUrl) {
+        sendInterviewEmail({
+          email: email,
+          name: name,
+          dateLabel: cleanDate,
+          timeStr: cleanTime,
+          meetLink: '',
+          ref: ref,
+          subject: 'Action required: Please reschedule your interview — First Noble Step',
+          eyebrow: 'Interview schedule update.',
+          headlineHtml: 'Please choose a<br>new interview day.',
+          intro: 'We conduct interviews Monday to Saturday only, and your current slot was accidentally scheduled on a Sunday. Please use the button below to pick a convenient Monday–Saturday time slot.',
+          detailMode: 'full',
+          rescheduleUrl: rescheduleUrl,
+        });
+        emailSent = true;
+      }
+
+      matches.push({
+        rowNum: rowNum,
+        ref: ref,
+        name: name,
+        email: email,
+        dateLabel: cleanDate,
+        timeStr: cleanTime,
+        emailSent: emailSent,
+      });
+    }
+  }
+
+  Logger.log('findSundayInterviews(sendEmails=' + shouldSend + ') found ' + matches.length + ' upcoming Sunday interview(s): ' + JSON.stringify(matches));
+  logRun(
+    'findSundayInterviews',
+    shouldSend ? 'SEND_MODE' : 'DRY_RUN',
+    'OK',
+    matches.length,
+    matches.map(function (m) { return m.ref + ' (' + m.dateLabel + ' ' + m.timeStr + ')'; }).join(', ').slice(0, 500),
+    Date.now() - startedAt
+  );
+  return matches;
 }
 
 /* ============================================================================
@@ -911,15 +1030,19 @@ function createCalendarEventWithMeet(name, email, phone, reference, start) {
 }
 
 function parseSlotDateTime(dateStr, timeStr) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr);
-  const t = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(timeStr);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || '').trim());
+  const t = /^(\d{1,2}):(\d{2})\s*(AM|PM)$/i.exec(String(timeStr || '').trim());
   if (!m || !t) return null;
   let hour = parseInt(t[1], 10);
   const min = parseInt(t[2], 10);
   const ampm = t[3].toUpperCase();
   if (ampm === 'PM' && hour !== 12) hour += 12;
   if (ampm === 'AM' && hour === 12) hour = 0;
-  return new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), hour, min, 0);
+  const hh = hour < 10 ? '0' + hour : String(hour);
+  const mm = min < 10 ? '0' + min : String(min);
+  // Always parse strictly in Asia/Karachi (+05:00) — never server/UTC timezone
+  const d = new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T' + hh + ':' + mm + ':00+05:00');
+  return isNaN(d.getTime()) ? null : d;
 }
 
 function safeCell(value) {
